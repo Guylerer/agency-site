@@ -1,24 +1,33 @@
 @import "tailwindcss";
 
 :root {
-  --bg:      #EDE9F6;
-  --bg2:     #E5DFF5;
-  --bg3:     #D8D0EE;
-  --white:   #ffffff;
-  --fg:      #0D0B14;
-  --off:     #F5F2FC;
-  --silver:  #7A748E;
-  --faint:   rgba(13,11,20,0.48);
-  --dimmer:  rgba(13,11,20,0.22);
-  --line:    rgba(60,20,120,0.09);
-  --border:  rgba(60,20,120,0.07);
-  --blue:    #7B3FF2;
-  --dark:    #0a0810;
-  --dark2:   #110d1c;
+  /* Backgrounds */
+  --bg:        #FFFFFF;
+  --bg-alt:    #F4F2EE;
+  --bg-dark:   #111111;
+
+  /* Text */
+  --fg:        #111111;
+  --fg-dim:    rgba(17,17,17,0.52);
+  --fg-dimmer: rgba(17,17,17,0.26);
+  --white:     #FFFFFF;
+
+  /* Accent — copper, referencing the metal they work with */
+  --accent:    #C07A38;
+  --accent-dk: #9D6230;
+
+  /* Structure */
+  --line:      rgba(17,17,17,0.08);
+  --border:    rgba(17,17,17,0.11);
+
+  /* Legacy — kept so unchanged components don't break */
+  --dark:   #111111;
+  --dark2:  #1a1a1a;
+  --blue:   #C07A38;
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html  { scroll-behavior: auto; }
+html { scroll-behavior: auto; }
 
 body {
   background: var(--bg);
@@ -28,21 +37,20 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-::selection { background: var(--fg); color: var(--bg); }
+::selection { background: var(--fg); color: var(--white); }
 ::-webkit-scrollbar { width: 2px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb { background: rgba(13,13,18,0.18); }
+::-webkit-scrollbar-thumb { background: rgba(17,17,17,0.2); }
 
-::placeholder { color: rgba(13,13,18,0.3); }
+::placeholder { color: rgba(17,17,17,0.28); }
 select option { background: var(--bg); color: var(--fg); }
 
-/* ── Continuous ticker ── */
+.clip { overflow: hidden; display: block; }
+
+/* ── Ticker (kept for any usage) ── */
 @keyframes ticker {
   from { transform: translateX(0); }
   to   { transform: translateX(-50%); }
 }
-.ticker { animation: ticker 36s linear infinite; }
+.ticker { animation: ticker 40s linear infinite; }
 .ticker:hover { animation-play-state: paused; }
-
-/* ── Text reveal helper ── */
-.clip { overflow: hidden; display: block; }

@@ -1,7 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
 import { motion, AnimatePresence, useInView } from "framer-motion";
-import { WordReveal, ScrollLine, CharReveal } from "./TextReveal";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 

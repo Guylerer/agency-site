@@ -1,25 +1,22 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 
 const HeroVideo = dynamic(() => import("./HeroVideo"), {
   ssr: false,
-  loading: () => <div style={{ position: "absolute", inset: 0, background: "var(--dark)" }} />,
+  loading: () => <div style={{ position: "absolute", inset: 0, background: "#111" }} />,
 });
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
-function SlideWord({ children, delay = 0, dim = false }: {
-  children: React.ReactNode; delay?: number; dim?: boolean;
-}) {
+function Word({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
   return (
-    <span style={{ display: "inline-block", overflow: "hidden", verticalAlign: "bottom", lineHeight: 1.0 }}>
+    <span style={{ display: "inline-block", overflow: "hidden", verticalAlign: "bottom" }}>
       <motion.span
-        style={{ display: "inline-block", color: dim ? "rgba(255,255,255,0.32)" : "#ffffff" }}
-        initial={{ y: "108%", skewY: 5 }}
-        animate={{ y: "0%", skewY: 0 }}
-        transition={{ duration: 1.1, delay, ease: EASE }}
+        style={{ display: "inline-block" }}
+        initial={{ y: "105%" }}
+        animate={{ y: "0%" }}
+        transition={{ duration: 0.9, delay, ease: EASE }}
       >
         {children}
       </motion.span>
@@ -28,175 +25,161 @@ function SlideWord({ children, delay = 0, dim = false }: {
 }
 
 export default function Hero() {
-  const textRef    = useRef<HTMLDivElement>(null);
-  const smoothPos  = useRef({ x: 0, y: 0 });
-  const targetPos  = useRef({ x: 0, y: 0 });
-
-  useEffect(() => {
-    const onMove = (e: MouseEvent) => {
-      // Parallax target: subtle opposite-direction drift (depth feel)
-      targetPos.current.x = (e.clientX / window.innerWidth  - 0.5) * -18;
-      targetPos.current.y = (e.clientY / window.innerHeight - 0.5) * -10;
-    };
-    window.addEventListener("mousemove", onMove, { passive: true });
-
-    let raf: number;
-    const tick = () => {
-      smoothPos.current.x += (targetPos.current.x - smoothPos.current.x) * 0.06;
-      smoothPos.current.y += (targetPos.current.y - smoothPos.current.y) * 0.06;
-      if (textRef.current) {
-        textRef.current.style.transform = `translate(${smoothPos.current.x}px, ${smoothPos.current.y}px)`;
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("mousemove", onMove);
-    };
-  }, []);
-
   return (
     <section
       id="hero"
       style={{
-        position: "relative",
+        display: "grid",
+        gridTemplateColumns: "1fr 1fr",
         height: "100svh",
         overflow: "hidden",
-        background: "var(--dark)",
+        paddingTop: 68,
       }}
     >
-      {/* ── Full-bleed video ─────────────────────────────────────────── */}
-      <HeroVideo />
+      {/* ── Left — bright, white, bold ───────────────────────────── */}
+      <div style={{
+        background: "var(--bg)",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-end",
+        padding: "clamp(40px,6vw,80px) clamp(24px,4vw,56px)",
+        position: "relative",
+        zIndex: 2,
+      }}>
 
-      {/* ── Eyebrow — top right ──────────────────────────────────────── */}
-      <motion.div
-        initial={{ opacity: 0, y: -12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 1, delay: 1.2, ease: EASE }}
-        style={{
-          position: "absolute", top: "clamp(80px,9vh,110px)", right: "clamp(16px,3.5vw,52px)",
-          textAlign: "right", zIndex: 10, pointerEvents: "none",
-        }}
-      >
-        <span style={{
-          display: "block",
-          fontFamily: "var(--font-space)", fontWeight: 400,
-          fontSize: 9, letterSpacing: "0.38em", textTransform: "uppercase",
-          color: "rgba(255,255,255,0.30)", marginBottom: 8,
-        }}>
-          Facade Cladding Specialists · Israel
-        </span>
-        <span style={{
-          display: "block",
-          fontFamily: "var(--font-space)", fontWeight: 300,
-          fontSize: "clamp(11px,1vw,13px)", color: "rgba(255,255,255,0.20)",
-          lineHeight: 1.6,
-        }}>
-          15+ years · Residential · Commercial · Industrial
-        </span>
-      </motion.div>
-
-      {/* ── Main headline — lives on the video ───────────────────────── */}
-      {/* Outer wrapper drives the mouse-parallax via rAF ref */}
-      <div
-        ref={textRef}
-        style={{
-          position: "absolute",
-          bottom: "clamp(90px,12vh,140px)",
-          left: "clamp(16px,3.5vw,52px)",
-          zIndex: 10,
-          willChange: "transform",
-        }}
-      >
-        {/* Inner wrapper drives the continuous float via Framer */}
+        {/* Eyebrow */}
         <motion.div
-          animate={{ y: [0, -10, 0] }}
-          transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.7, delay: 0.2, ease: EASE }}
+          style={{
+            display: "flex", alignItems: "center", gap: 10,
+            marginBottom: "clamp(28px,4vw,48px)",
+          }}
         >
-          <h1 style={{
-            fontFamily: "var(--font-space)", fontWeight: 700,
-            lineHeight: 0.92, letterSpacing: "-0.03em",
-            fontSize: "clamp(44px,8vw,118px)",
-            margin: 0,
+          <span style={{ width: 28, height: 1, background: "var(--accent)", display: "block" }} />
+          <span style={{
+            fontFamily: "var(--font-space)", fontWeight: 600, fontSize: 9,
+            letterSpacing: "0.32em", textTransform: "uppercase",
+            color: "var(--fg-dim)",
           }}>
-            <div>
-              <SlideWord delay={0.4}>Aluminum</SlideWord>
-              {" "}
-              <SlideWord delay={0.52} dim>&amp;</SlideWord>
-            </div>
-            <div>
-              <SlideWord delay={0.66}>Metal</SlideWord>
-            </div>
-            <div>
-              <SlideWord delay={0.80} dim>Facades.</SlideWord>
-            </div>
-          </h1>
+            Facade Cladding Specialists · Israel
+          </span>
+        </motion.div>
 
-          {/* Thin rule that draws itself under the headline */}
-          <motion.div
-            initial={{ scaleX: 0, originX: 0 }}
-            animate={{ scaleX: 1 }}
-            transition={{ duration: 1.2, delay: 1.5, ease: EASE }}
-            style={{
-              height: 1,
-              background: "rgba(255,255,255,0.18)",
-              marginTop: 22,
-              width: "clamp(180px,22vw,320px)",
-            }}
-          />
+        {/* Main headline */}
+        <h1 style={{
+          fontFamily: "var(--font-space)", fontWeight: 700,
+          lineHeight: 0.92, letterSpacing: "-0.04em",
+          fontSize: "clamp(52px,7.5vw,114px)",
+          color: "var(--fg)", margin: "0 0 clamp(24px,3.5vw,40px)",
+        }}>
+          <div><Word delay={0.35}>Precision</Word></div>
+          <div><Word delay={0.48}>Metal</Word></div>
+          <div>
+            <Word delay={0.61}>
+              <span style={{ color: "var(--fg-dimmer)" }}>Facades.</span>
+            </Word>
+          </div>
+        </h1>
 
-          {/* Sub-label under the rule */}
-          <motion.p
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.9, delay: 1.9, ease: EASE }}
-            style={{
-              fontFamily: "var(--font-space)", fontWeight: 300,
-              fontSize: "clamp(11px,1vw,14px)", color: "rgba(255,255,255,0.30)",
-              letterSpacing: "0.04em", marginTop: 14, lineHeight: 1.6,
-            }}
+        {/* Description */}
+        <motion.p
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.7, delay: 0.9, ease: EASE }}
+          style={{
+            fontFamily: "var(--font-space)", fontWeight: 300,
+            fontSize: "clamp(13px,1.2vw,16px)", color: "var(--fg-dim)",
+            lineHeight: 1.8, maxWidth: 400,
+            marginBottom: "clamp(32px,4vw,48px)",
+          }}
+        >
+          15+ years delivering aluminum, steel, zinc &amp; copper
+          facade systems — residential, commercial &amp; industrial
+          across Israel.
+        </motion.p>
+
+        {/* CTAs */}
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.7, delay: 1.05, ease: EASE }}
+          style={{ display: "flex", gap: 12, flexWrap: "wrap" }}
+        >
+          <a href="#contact" style={{
+            display: "inline-flex", alignItems: "center",
+            padding: "14px 32px",
+            background: "var(--fg)", color: "var(--white)",
+            fontFamily: "var(--font-space)", fontWeight: 600,
+            fontSize: 10, letterSpacing: "0.22em", textTransform: "uppercase",
+            textDecoration: "none",
+            transition: "background 0.2s",
+          }}
+            onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = "var(--accent)")}
+            onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = "var(--fg)")}
           >
-            Aluminum · Steel · Zinc · Copper
-          </motion.p>
+            Get a Quote
+          </a>
+          <a href="#work" style={{
+            display: "inline-flex", alignItems: "center",
+            padding: "14px 32px",
+            border: "1px solid var(--border)", background: "transparent",
+            color: "var(--fg-dim)",
+            fontFamily: "var(--font-space)", fontWeight: 500,
+            fontSize: 10, letterSpacing: "0.22em", textTransform: "uppercase",
+            textDecoration: "none",
+            transition: "color 0.2s, border-color 0.2s",
+          }}
+            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = "var(--fg)"; (e.currentTarget as HTMLElement).style.borderColor = "rgba(17,17,17,0.3)"; }}
+            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = "var(--fg-dim)"; (e.currentTarget as HTMLElement).style.borderColor = "var(--border)"; }}
+          >
+            View Work
+          </a>
+        </motion.div>
+
+        {/* Bottom stat strip */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.6, delay: 1.3 }}
+          style={{
+            display: "flex", gap: "clamp(20px,3vw,40px)",
+            marginTop: "clamp(40px,5vw,64px)",
+            paddingTop: "clamp(20px,2.5vw,28px)",
+            borderTop: "1px solid var(--line)",
+          }}
+        >
+          {[
+            { n: "15+", l: "Years" },
+            { n: "200+", l: "Projects" },
+            { n: "50+", l: "Clients" },
+          ].map(s => (
+            <div key={s.l}>
+              <div style={{
+                fontFamily: "var(--font-space)", fontWeight: 700,
+                fontSize: "clamp(20px,2.5vw,32px)", letterSpacing: "-0.02em",
+                color: "var(--fg)", lineHeight: 1,
+              }}>{s.n}</div>
+              <div style={{
+                fontFamily: "var(--font-space)", fontWeight: 400, fontSize: 9,
+                letterSpacing: "0.24em", textTransform: "uppercase",
+                color: "var(--fg-dimmer)", marginTop: 5,
+              }}>{s.l}</div>
+            </div>
+          ))}
         </motion.div>
       </div>
 
-      {/* ── SCROLL TO EXPLORE bar ───────────────────────────────────── */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 2.2, duration: 1 }}
-        style={{
-          position: "absolute", bottom: 0, left: 0, right: 0,
-          display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "clamp(12px,2vh,18px) clamp(16px,3.5vw,52px)",
-          borderTop: "1px solid rgba(255,255,255,0.07)",
-          zIndex: 10,
-        }}
-      >
-        {(["a", "b", "c", "d", "e"] as const).map(k =>
-          k === "c" ? (
-            <span key={k} style={{
-              fontFamily: "var(--font-space)", fontWeight: 400,
-              fontSize: 9, letterSpacing: "0.4em", textTransform: "uppercase",
-              color: "rgba(255,255,255,0.28)",
-            }}>
-              Scroll to Explore
-            </span>
-          ) : (
-            <motion.span
-              key={k}
-              animate={{ rotate: 360 }}
-              transition={{ duration: 12, repeat: Infinity, ease: "linear" }}
-              style={{ color: "rgba(255,255,255,0.18)", fontSize: 14, display: "inline-block" }}
-            >
-              +
-            </motion.span>
-          )
-        )}
-      </motion.div>
+      {/* ── Right — video ───────────────────────────────────────────── */}
+      <div style={{ position: "relative", overflow: "hidden" }}>
+        <HeroVideo />
+        {/* Thin left border / shadow that separates left from right */}
+        <div style={{
+          position: "absolute", top: 0, left: 0, bottom: 0, width: 1,
+          background: "rgba(17,17,17,0.08)", zIndex: 2,
+        }} />
+      </div>
     </section>
   );
 }
