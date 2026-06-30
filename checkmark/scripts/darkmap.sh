@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Maps light-theme Tailwind classes to the Checkmark dark "Graphite" design tokens.
+# Usage: bash scripts/darkmap.sh <file> [<file> ...]
+set -e
+for f in "$@"; do
+sed -i \
+ -e 's|bg-white/20|bg-white/10|g' \
+ -e 's|bg-white shadow-sm|bg-KNOBWHITE shadow-sm|g' \
+ -e 's|bg-white|bg-surface|g' \
+ -e 's|text-slate-900|text-ink|g' \
+ -e 's|text-slate-800|text-ink|g' \
+ -e 's|text-slate-700|text-ink|g' \
+ -e 's|text-slate-600|text-muted|g' \
+ -e 's|text-slate-500|text-muted|g' \
+ -e 's|text-slate-400|text-faint|g' \
+ -e 's|text-slate-300|text-faint|g' \
+ -e 's|text-slate-200|text-faint|g' \
+ -e 's|border-slate-300|border-line|g' \
+ -e 's|border-slate-200|border-line|g' \
+ -e 's|border-slate-100|border-line-soft|g' \
+ -e 's|divide-slate-100|divide-line-soft|g' \
+ -e 's|divide-slate-50|divide-line-soft|g' \
+ -e 's|ring-slate-200|ring-line|g' \
+ -e 's|ring-slate-100|ring-line-soft|g' \
+ -e 's|ring-slate-400|ring-line|g' \
+ -e 's|bg-slate-900|bg-elevated|g' \
+ -e 's|bg-slate-50/60|bg-elevated/60|g' \
+ -e 's|bg-slate-50\([^0-9]\)|bg-elevated\1|g' \
+ -e 's|bg-slate-100|bg-elevated|g' \
+ -e 's|bg-slate-200|bg-elevated|g' \
+ -e 's|bg-slate-300|bg-line|g' \
+ -e 's|bg-indigo-700|bg-accent-hover|g' \
+ -e 's|bg-indigo-600|bg-accent|g' \
+ -e 's|bg-indigo-500|bg-accent|g' \
+ -e 's|bg-indigo-400|bg-accent|g' \
+ -e 's|bg-indigo-100|bg-accent/15|g' \
+ -e 's|bg-indigo-50\([^0-9]\)|bg-accent/10\1|g' \
+ -e 's|text-indigo-900|text-ink|g' \
+ -e 's|text-indigo-700|text-accent|g' \
+ -e 's|text-indigo-600|text-accent|g' \
+ -e 's|text-indigo-500|text-accent|g' \
+ -e 's|text-indigo-400|text-accent/70|g' \
+ -e 's|text-indigo-200|text-accent/70|g' \
+ -e 's|ring-indigo-400/20|ring-accent/30|g' \
+ -e 's|ring-indigo-500/20|ring-accent/30|g' \
+ -e 's|border-indigo-500|border-accent|g' \
+ -e 's|border-indigo-400|border-accent|g' \
+ -e 's|border-indigo-300|border-accent/40|g' \
+ -e 's|border-indigo-200|border-accent/30|g' \
+ -e 's|focus:ring-indigo-500|focus:ring-accent/40|g' \
+ -e 's|shadow-indigo-200|shadow-accent/20|g' \
+ -e 's|shadow-indigo-100|shadow-accent/20|g' \
+ -e 's|bg-emerald-50/60|bg-emerald-500/10|g' \
+ -e 's|bg-emerald-100|bg-emerald-500/15|g' \
+ -e 's|bg-emerald-50\([^0-9]\)|bg-emerald-500/10\1|g' \
+ -e 's|text-emerald-800|text-emerald-300|g' \
+ -e 's|text-emerald-700|text-emerald-300|g' \
+ -e 's|text-emerald-600|text-emerald-400|g' \
+ -e 's|border-emerald-200|border-emerald-500/30|g' \
+ -e 's|bg-red-700|bg-[#DC3D43]|g' \
+ -e 's|bg-red-600|bg-[#E5484D]|g' \
+ -e 's|bg-red-500|bg-[#E5484D]|g' \
+ -e 's|bg-red-100|bg-danger/15|g' \
+ -e 's|bg-red-50\([^0-9]\)|bg-danger/10\1|g' \
+ -e 's|text-red-800|text-red-300|g' \
+ -e 's|text-red-700|text-red-300|g' \
+ -e 's|text-red-600|text-danger|g' \
+ -e 's|text-red-500|text-danger|g' \
+ -e 's|text-red-400|text-danger|g' \
+ -e 's|ring-red-400/20|ring-danger/30|g' \
+ -e 's|ring-red-400|ring-danger/50|g' \
+ -e 's|ring-red-200|ring-danger/25|g' \
+ -e 's|border-red-400|border-danger/50|g' \
+ -e 's|border-red-300|border-danger/40|g' \
+ -e 's|border-red-200|border-danger/25|g' \
+ -e 's|bg-amber-100|bg-amber-500/15|g' \
+ -e 's|bg-amber-50/50|bg-amber-500/[0.06]|g' \
+ -e 's|bg-amber-50\([^0-9]\)|bg-amber-500/10\1|g' \
+ -e 's|text-amber-900|text-amber-200|g' \
+ -e 's|text-amber-800|text-amber-300|g' \
+ -e 's|text-amber-700|text-amber-300|g' \
+ -e 's|text-amber-600|text-amber-400|g' \
+ -e 's|text-amber-500|text-amber-400|g' \
+ -e 's|ring-amber-400|ring-amber-500/50|g' \
+ -e 's|ring-amber-200|ring-amber-500/30|g' \
+ -e 's|border-amber-200|border-amber-500/30|g' \
+ -e 's|text-blue-700|text-sky-300|g' \
+ -e 's|bg-blue-500|bg-sky-500|g' \
+ -e 's|bg-blue-400|bg-sky-500|g' \
+ -e 's|bg-blue-50\([^0-9]\)|bg-sky-500/10\1|g' \
+ -e 's|#cbd5e1|#3A3A44|g' \
+ -e 's|bg-KNOBWHITE|bg-white|g' \
+ "$f"
+done
+echo "darkmap applied to: $*"

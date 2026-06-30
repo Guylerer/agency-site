@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
 import { useRouter } from 'next/navigation'
 import { type AgentResult } from '@/app/actions/ai'
 import { approveTask, rejectTask, updateTaskStatus } from '@/app/actions/tasks'
@@ -423,62 +424,12 @@ export function AiAgentBox({ companyId, currentUserId, teamMembers, positions }:
     setIsListening(true)
   }, [isListening])
 
-  /* ── streaming submit ── */
+  /* ── submit: redirect to Checki with the message ── */
   const submit = useCallback(async (text: string) => {
     const q = text.trim()
     if (!q || isStreaming) return
-    setMessages(prev => [...prev, { role: 'user', text: q }])
-    setInput('')
-    setError('')
-    setIsStreaming(true)
-    setStreamingText('')
-    if (textareaRef.current) textareaRef.current.style.height = 'auto'
-
-    try {
-      const resp = await fetch('/api/agent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          input: q,
-          history: messages.map(m => ({ role: m.role, content: m.text })),
-          attachments: [],
-        }),
-      })
-      if (!resp.ok) throw new Error(`Agent error ${resp.status}`)
-
-      const reader = resp.body!.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const sepIdx = buffer.indexOf(SEP)
-        setStreamingText(sepIdx === -1 ? buffer : buffer.slice(0, sepIdx))
-      }
-
-      const sepIdx = buffer.indexOf(SEP)
-      const markdownText = (sepIdx === -1 ? buffer : buffer.slice(0, sepIdx)).trim()
-      let result: AgentResult | undefined
-
-      if (sepIdx !== -1) {
-        try { result = JSON.parse(buffer.slice(sepIdx + SEP.length).trim()) } catch {}
-      }
-
-      setMessages(prev => [...prev, { role: 'assistant', text: markdownText, result }])
-      speak(markdownText)
-
-      if (result?.intent === 'navigate' && result.nav_path) {
-        setTimeout(() => router.push(result!.nav_path!), 800)
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong')
-    } finally {
-      setStreamingText('')
-      setIsStreaming(false)
-    }
-  }, [isStreaming, messages, speak, router])
+    router.push(`/checki?q=${encodeURIComponent(q)}`)
+  }, [router, isStreaming])
 
   /* ── execute a single intent ── */
   const executeIntent = async (r: AgentResult) => {
@@ -578,7 +529,14 @@ export function AiAgentBox({ companyId, currentUserId, teamMembers, positions }:
         <div className="absolute inset-[-4px] rounded-2xl checki-border-spin blur-xl opacity-30 -z-10" />
         <div className="absolute inset-[-1px] rounded-2xl checki-border-spin blur-sm opacity-40 -z-10" />
       <div className="relative z-0 rounded-2xl p-[1.5px] checki-border-spin">
-        <div className="relative rounded-[14px] overflow-hidden bg-surface flex flex-col">
+        <div className="card-spotlight relative rounded-[14px] overflow-hidden bg-surface flex flex-col"
+          onMouseMove={e => {
+            const rect = e.currentTarget.getBoundingClientRect()
+            e.currentTarget.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`)
+            e.currentTarget.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`)
+          }}
+          style={{ '--spotlight-color': 'rgba(139, 92, 246, 0.08)' } as React.CSSProperties}
+        >
 
           {/* ── Header ── */}
           <div className="flex items-center justify-between px-4 pt-3.5 pb-2 flex-shrink-0">
@@ -641,7 +599,7 @@ export function AiAgentBox({ companyId, currentUserId, teamMembers, positions }:
                           <div className="flex flex-wrap gap-1.5 mt-2">
                             {msg.result.follow_ups.map(f => (
                               <button key={f} onClick={() => submit(f)}
-                                className="text-[11px] px-2.5 py-1 rounded-lg border border-line/60 text-ink hover:text-white hover:border-line hover:bg-elevated/40 transition-colors">
+                                className="text-[11px] px-2.5 py-1 rounded-lg border border-line text-muted hover:text-ink hover:bg-elevated transition-colors">
                                 {f}
                               </button>
                             ))}
@@ -721,42 +679,58 @@ export function AiAgentBox({ companyId, currentUserId, teamMembers, positions }:
               <div className="relative" ref={attachMenuRef}>
                 <button onClick={() => setShowAttachMenu(p => !p)} aria-label="Attach file"
                   className={cn('h-8 w-8 flex items-center justify-center rounded-lg transition-all cursor-pointer',
-                    showAttachMenu ? 'text-accent bg-accent/10' : 'text-ink hover:text-white hover:bg-elevated/60')}>
-                  <Plus className="h-4 w-4" />
+                    showAttachMenu ? 'text-accent bg-accent/10' : 'text-muted hover:text-ink hover:bg-elevated')}>
+                  <motion.div
+                    animate={{ rotate: showAttachMenu ? 45 : 0 }}
+                    transition={{ type: 'spring', stiffness: 300, damping: 20, duration: 0.3 }}
+                  >
+                    <Plus className="h-4 w-4" />
+                  </motion.div>
                 </button>
-                {showAttachMenu && (
-                  <div className="absolute bottom-10 left-0 z-50 rounded-xl bg-surface border border-line shadow-xl py-1.5 min-w-[160px]">
-                    <button onClick={() => fileInputRef.current?.click()}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-ink hover:bg-elevated/60 transition-colors">
-                      <Paperclip className="h-4 w-4 text-faint" /> Attach a file
-                    </button>
-                  </div>
-                )}
+                <AnimatePresence>
+                  {showAttachMenu && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6, filter: 'blur(6px)' }}
+                      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                      exit={{ opacity: 0, y: 6, filter: 'blur(6px)' }}
+                      transition={{ type: 'spring', stiffness: 300, damping: 20, duration: 0.3 }}
+                      className="absolute bottom-10 left-0 z-50 rounded-xl bg-surface border border-line shadow-xl py-1.5 min-w-[160px]"
+                    >
+                      <motion.button
+                        initial={{ opacity: 0, x: -10 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: 0.05 }}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-ink hover:bg-elevated/60 transition-colors">
+                        <Paperclip className="h-4 w-4 text-faint" /> Attach a file
+                      </motion.button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFiles} />
               </div>
 
               {/* headphones */}
               <button onClick={() => setTtsEnabled(p => !p)} aria-label="Toggle voice response"
                 className={cn('h-8 w-8 flex items-center justify-center rounded-lg transition-all cursor-pointer',
-                  ttsEnabled ? 'text-violet-400 bg-violet-500/15' : 'text-ink hover:text-white hover:bg-elevated/60')}>
+                  ttsEnabled ? 'text-violet-400 bg-violet-500/15' : 'text-muted hover:text-ink hover:bg-elevated')}>
                 <Headphones className="h-4 w-4" />
               </button>
 
               {/* mic */}
               <button onClick={toggleListening} aria-label={isListening ? 'Stop listening' : 'Voice input'}
                 className={cn('flex items-center justify-center rounded-lg transition-all cursor-pointer',
-                  isListening ? 'h-8 w-12 bg-red-500/15 hover:bg-red-500/25' : 'h-8 w-8 text-ink hover:text-white hover:bg-elevated/60')}>
+                  isListening ? 'h-8 w-12 bg-red-500/15 hover:bg-red-500/25' : 'h-8 w-8 text-muted hover:text-ink hover:bg-elevated')}>
                 {isListening ? <VoiceWaveform /> : <Mic className="h-4 w-4" />}
               </button>
             </div>
 
             {/* send */}
             <button onClick={() => submit(input)} disabled={isStreaming || !input.trim()} aria-label="Send"
-              className="flex h-8 w-8 items-center justify-center rounded-xl disabled:opacity-40 transition-all cursor-pointer"
-              style={{ backgroundColor: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.2)' }}>
+              className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent disabled:opacity-40 transition-all cursor-pointer hover:bg-accent-hover">
               {isStreaming
-                ? <Loader2 className="h-4 w-4 text-white animate-spin" />
-                : <ArrowUp className="h-4 w-4 text-white" strokeWidth={2.5} />}
+                ? <Loader2 className="h-4 w-4 text-accent-ink animate-spin" />
+                : <ArrowUp className="h-4 w-4 text-accent-ink" strokeWidth={2.5} />}
             </button>
           </div>
         </div>
@@ -767,7 +741,7 @@ export function AiAgentBox({ companyId, currentUserId, teamMembers, positions }:
       <div className="flex gap-2 pt-5">
         {["What's overdue?", 'Team workload', 'Create a task', 'Schedule event', 'Summarize day'].map(label => (
           <button key={label} onClick={() => submit(label)} disabled={isStreaming}
-            className="flex-shrink-0 text-xs font-medium px-3 py-1.5 rounded-xl border border-line/60 text-ink hover:text-white hover:border-line hover:bg-elevated/40 disabled:opacity-40 transition-all">
+            className="flex-shrink-0 text-xs font-medium px-3 py-1.5 rounded-xl border border-line text-muted hover:text-ink hover:bg-elevated disabled:opacity-40 transition-all">
             {label}
           </button>
         ))}

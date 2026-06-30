@@ -291,6 +291,28 @@ body::before {
   border-radius: var(--radius-2xl);
 }
 
+/* Card shadow — targets all rounded surface panels regardless of whether they use .card class */
+.bg-surface.rounded-lg,
+.bg-surface.rounded-xl,
+.bg-surface.rounded-2xl,
+.card {
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45), 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+html[data-theme="light"] .bg-surface.rounded-lg,
+html[data-theme="light"] .bg-surface.rounded-xl,
+html[data-theme="light"] .bg-surface.rounded-2xl,
+html[data-theme="light"] .card {
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12), 0 1px 5px rgba(0, 0, 0, 0.08);
+}
+
+html[data-theme="midnight"] .bg-surface.rounded-lg,
+html[data-theme="midnight"] .bg-surface.rounded-xl,
+html[data-theme="midnight"] .bg-surface.rounded-2xl,
+html[data-theme="midnight"] .card {
+  box-shadow: 0 4px 28px rgba(0, 0, 0, 0.6), 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
 /* Premium gradient hairline border (for AI / hero cards) */
 .ring-glow {
   position: relative;
@@ -328,6 +350,27 @@ body::before {
 /* Safe-area padding for mobile bottom nav */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ── Spotlight hover effect ── */
+.card-spotlight {
+  --mouse-x: 50%;
+  --mouse-y: 50%;
+  --spotlight-color: rgba(255, 255, 255, 0.04);
+}
+.card-spotlight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at var(--mouse-x) var(--mouse-y), var(--spotlight-color), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: inherit;
+}
+.card-spotlight:hover::before {
+  opacity: 1;
 }
 
 /* ── Checki box animated border ── */
@@ -386,4 +429,32 @@ body::before {
 .animate-voice-bar {
   animation: voice-bar 0.7s ease-in-out infinite alternate;
   transform-origin: center;
+}
+
+/* ─────────────────────────────────────────────
+   PRINT STYLES — Finance Reports PDF export
+   ───────────────────────────────────────────── */
+@media print {
+  /* Force background + text colors to render in print */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    /* Framer Motion sets opacity:0 on mount — override so content shows */
+    opacity: 1 !important;
+    /* Kill all transforms so layout is clean */
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  /* Hide the entire fixed chrome layer (topbar, sidebar, bottom nav) */
+  header, nav, aside { display: none !important; }
+
+  /* Remove overflow/height restrictions so all content flows to paper */
+  body, html { overflow: visible !important; height: auto !important; }
+  .overflow-hidden, .overflow-y-auto { overflow: visible !important; }
+  .h-screen, .h-full { height: auto !important; }
+
+  /* Remove sidebar offset + topbar padding */
+  .pt-16 { padding-top: 0.5rem !important; }
 }

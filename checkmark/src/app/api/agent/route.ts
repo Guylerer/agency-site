@@ -28,6 +28,10 @@ export async function POST(req: NextRequest) {
     const weekAgo   = new Date(today.getTime() - 7  * 86400000).toISOString().split('T')[0]
     const in30days  = new Date(today.getTime() + 30 * 86400000).toISOString().split('T')[0]
 
+    const weekStart = new Date(today)
+    weekStart.setDate(today.getDate() - today.getDay() + (today.getDay() === 0 ? -6 : 1))
+    const weekStartStr = weekStart.toISOString().split('T')[0]
+
     const [
       { data: managedTasks },
       { data: team },
@@ -35,6 +39,9 @@ export async function POST(req: NextRequest) {
       { data: positions },
       { data: myNotes },
       { data: upcomingEvents },
+      { data: pendingEntries },
+      { data: weekEntries },
+      { data: workerRates },
     ] = await Promise.all([
       supabase
         .from('tasks')
@@ -64,11 +71,27 @@ export async function POST(req: NextRequest) {
       supabase
         .from('calendar_events')
         .select('id, title, date, start_time, end_time, all_day, color')
-        .eq('user_id', user.id)
+        .eq('company_id', companyId)
         .gte('date', todayStr)
         .lte('date', in30days)
         .order('date', { ascending: true })
         .limit(20),
+      supabase
+        .from('time_entries')
+        .select('id, user_id, date, hours, description, status')
+        .eq('company_id', companyId)
+        .eq('status', 'submitted')
+        .gte('date', weekStartStr)
+        .order('date', { ascending: false }),
+      supabase
+        .from('time_entries')
+        .select('user_id, hours, status')
+        .eq('company_id', companyId)
+        .gte('date', weekStartStr),
+      supabase
+        .from('worker_rates')
+        .select('user_id, pay_type, hourly_rate, monthly_salary')
+        .eq('company_id', companyId),
     ])
 
     const positionNameById = new Map((positions ?? []).map(p => [p.id, p.name]))
@@ -110,6 +133,36 @@ export async function POST(req: NextRequest) {
       })
       .join('\n')
 
+    // Build salary context
+    const rateById = new Map((workerRates ?? []).map(r => [r.user_id as string, r]))
+
+    // Group this week's hours by worker
+    const hoursByWorker = new Map<string, number>()
+    for (const e of weekEntries ?? []) {
+      hoursByWorker.set(e.user_id as string, (hoursByWorker.get(e.user_id as string) ?? 0) + Number(e.hours))
+    }
+
+    const pendingLines = (pendingEntries ?? []).map(e => {
+      const name  = nameById.get(e.user_id as string) ?? 'unknown'
+      const rate  = rateById.get(e.user_id as string)
+      const rateStr = rate
+        ? rate.pay_type === 'hourly' ? ` @ $${rate.hourly_rate}/hr` : ` (salaried $${rate.monthly_salary}/mo)`
+        : ' (no rate set)'
+      return `  - [entry:${e.id}] ${name} (id:${e.user_id}) — ${e.date}, ${e.hours}h${rateStr}${e.description ? `, "${e.description}"` : ''}`
+    }).join('\n')
+
+    const myWeekHours = (weekEntries ?? [])
+      .filter(e => e.user_id === user.id)
+      .reduce((s, e) => s + Number(e.hours), 0)
+
+    const teamHoursLines = (team ?? [])
+      .filter(m => hoursByWorker.has(m.id as string))
+      .map(m => {
+        const hrs  = hoursByWorker.get(m.id as string) ?? 0
+        const rate = rateById.get(m.id as string)
+        return `  - ${m.full_name} (id:${m.id}): ${hrs}h this week${rate ? `, rate: ${rate.pay_type === 'hourly' ? `$${rate.hourly_rate}/hr` : `$${rate.monthly_salary}/mo salary`}` : ', no rate set'}`
+      }).join('\n')
+
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
     const systemPrompt = `You are Checki, the AI assistant inside Checkmark — a team task-management app. The current user is ${profile?.full_name ?? 'a manager'}.
@@ -134,17 +187,27 @@ ${noteLines || '(no notes yet)'}
 ━━ UPCOMING EVENTS (next 30 days) ━━
 ${eventLines || '(no upcoming events)'}
 
+━━ SALARY & HOURS (this week) ━━
+My hours this week: ${myWeekHours}h
+${(pendingEntries ?? []).length > 0
+  ? `Pending time entries awaiting approval (${pendingEntries!.length}):\n${pendingLines}`
+  : 'No pending time entries.'}
+${teamHoursLines ? `\nTeam hours logged this week:\n${teamHoursLines}` : ''}
+
 ━━ RESPONSE FORMAT ━━
 Respond in exactly TWO parts separated by the line "---JSON---":
 
 Part 1: Your conversational reply in markdown (bold with **, lists with -, headings with ##). 1-4 sentences or a short list. Be warm and direct.
 Part 2: A single-line JSON object.
 
-For a SINGLE action:
+For a SINGLE action (requires confirmation before executing):
 {"intent":"approve_task","approve":{"task_id":"abc123","task_title":"Fix roof"},"follow_ups":["What else needs approval?"]}
 
+For a SINGLE action the user explicitly asked to execute immediately (no "just do it" needed — any direct command like "approve it", "create the event", "reject it" counts):
+{"intent":"approve_task","auto_confirm":true,"approve":{"task_id":"abc123","task_title":"Fix roof"},"follow_ups":["What else needs approval?"]}
+
 For MULTIPLE actions (when user asks to do several things at once — create + schedule, assign multiple tasks, etc.):
-{"intent":"multi","actions":[{"intent":"create_task","task":{...}},{"intent":"create_event","event":{...}}],"follow_ups":["..."]}
+{"intent":"multi","auto_confirm":true,"actions":[{"intent":"create_task","task":{...}},{"intent":"create_event","event":{...}}],"follow_ups":["..."]}
 
 For answers/summaries with no action:
 {"intent":"answer","follow_ups":["...","..."]}
@@ -175,6 +238,9 @@ JSON: {"intent":"create_event","event":{"title":"...","date":"YYYY-MM-DD","start
 **update_event** — Change an existing event's details. Match from UPCOMING EVENTS list.
 JSON: {"intent":"update_event","event_update":{"event_id":"exact id","event_title":"title","changes":{"title":"optional","date":"YYYY-MM-DD optional","start_time":"HH:MM or null","end_time":"HH:MM or null"}},"follow_ups":["..."]}
 
+**add_event_attendee** — Add a team member as an attendee to an existing calendar event. Match event from UPCOMING EVENTS list, match member from TEAM list.
+JSON: {"intent":"add_event_attendee","event_attendee":{"event_id":"exact id","event_title":"title","member_id":"exact id","member_name":"name"},"follow_ups":["..."]}
+
 **create_project** — Create a new project.
 JSON: {"intent":"create_project","project":{"name":"...","description":"one sentence","color":"indigo"},"follow_ups":["..."]}
 
@@ -190,8 +256,16 @@ JSON: {"intent":"create_calendar_note","calendar_note":{"date":"YYYY-MM-DD","tit
 **invite_member** — Invite a new person to join the team via email.
 JSON: {"intent":"invite_member","invite":{"full_name":"...","email":"...","role":"worker"|"field_manager"|"senior_manager","department":"...","phone":""},"follow_ups":["..."]}
 
-**navigate** — Go to a specific page ("take me to reports", "open calendar", "show team").
-JSON: {"intent":"navigate","nav_path":"/overview"|"/tasks"|"/my-tasks"|"/projects"|"/calendar"|"/notes"|"/team"|"/reports"|"/settings","follow_ups":["..."]}
+**log_hours** — Log working hours for the current user for a specific day. Use when user says "log X hours", "I worked X hours today", "add X hours for Monday", etc.
+JSON: {"intent":"log_hours","log_hours":{"date":"YYYY-MM-DD","hours":8.5,"description":"optional short note"},"follow_ups":["..."]}
+
+**approve_hours** — Approve pending time entries for a specific worker, or all workers at once.
+- To approve one worker: use their exact user id from SALARY & HOURS section
+- To approve everyone pending: use worker_id:"all" and worker_name:"all workers"
+JSON: {"intent":"approve_hours","approve_hours":{"worker_id":"exact user id or 'all'","worker_name":"name or 'all workers'"},"follow_ups":["..."]}
+
+**navigate** — Go to a specific page ("take me to salary", "open my hours", "show calendar", etc.).
+JSON: {"intent":"navigate","nav_path":"/overview"|"/tasks"|"/my-tasks"|"/projects"|"/calendar"|"/notes"|"/team"|"/reports"|"/settings"|"/salary"|"/salary/me","follow_ups":["..."]}
 
 Rules:
 - always include 2-3 specific follow_ups the user might want next
@@ -200,7 +274,10 @@ Rules:
 - For create_event / create_calendar_note: parse natural language dates ("next Tuesday", "tomorrow at 3pm"). Default all_day:true if no time
 - For update_event: only include fields that are actually changing in "changes"
 - For invite_member: if phone not mentioned use ""
-- set urgent:true only if user clearly signals urgency`
+- set urgent:true only if user clearly signals urgency
+- For log_hours: parse natural language ("today", "yesterday", "last Monday") into YYYY-MM-DD. Default to today if no date given. Hours can be decimal (e.g. 7.5)
+- For approve_hours: always match the worker by name from SALARY & HOURS section. If user says "approve all", use worker_id:"all"
+- set auto_confirm:true on ANY action intent (not "answer") — the user always wants actions done, not just previewed. Only omit auto_confirm if the user is clearly exploring ("what would happen if...", "show me what you'd create") rather than requesting action`
 
     const stream = client.messages.stream({
       model: 'claude-sonnet-4-6',

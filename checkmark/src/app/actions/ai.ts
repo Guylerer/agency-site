@@ -69,15 +69,18 @@ Example output: ["Inspect equipment before starting", "Fill out the safety form"
 }
 
 export interface AgentResult {
+  auto_confirm?: boolean
   intent:
     | 'answer' | 'multi'
     | 'create_task' | 'update_task' | 'approve_task' | 'reject_task'
-    | 'create_event' | 'update_event'
+    | 'create_event' | 'update_event' | 'add_event_attendee'
     | 'create_project' | 'add_project_member'
     | 'create_note'
     | 'create_calendar_note'
     | 'invite_member'
     | 'navigate'
+    | 'log_hours'
+    | 'approve_hours'
   message?: string
   follow_ups?: string[]
   actions?: AgentResult[]
@@ -133,6 +136,12 @@ export interface AgentResult {
     event_title: string
     changes: { title?: string; date?: string; start_time?: string | null; end_time?: string | null; all_day?: boolean; color?: string }
   }
+  event_attendee?: {
+    event_id: string
+    event_title: string
+    member_id: string
+    member_name: string
+  }
   project_member?: {
     project_id: string
     project_name: string
@@ -147,6 +156,15 @@ export interface AgentResult {
     phone: string
   }
   nav_path?: string
+  log_hours?: {
+    date: string
+    hours: number
+    description?: string
+  }
+  approve_hours?: {
+    worker_id: string   // exact user id, or 'all' to approve everyone's pending entries
+    worker_name: string
+  }
 }
 
 export interface AgentAttachment {
