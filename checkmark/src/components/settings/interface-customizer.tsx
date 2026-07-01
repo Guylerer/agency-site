@@ -15,16 +15,22 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import {
   Home, Briefcase, TrendingUp, Users2, Sparkles,
-  GripVertical, ChevronDown, Gauge,
+  GripVertical, ChevronDown, Gauge, ArrowLeft,
   Brain, BellRing, BarChart3, ListTodo, Folder, ClipboardList,
   LayoutDashboard, CalendarDays, FileText, CheckSquare, ClipboardCheck,
   Clock, Activity, Receipt, Target, ArrowLeftRight, Users, DollarSign,
-  Eye, MessageSquare, History,
+  Eye, MessageSquare, History, AlertTriangle, CheckCircle2,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { cn } from '@/lib/utils'
 import { useUIPreferences } from '@/context/ui-preferences-context'
-import type { HomeLayoutWidget } from '@/lib/ui-preferences'
+import {
+  type HomeSlotId,
+  SLOT_TYPE_MAP,
+  SLOT_LABEL_MAP,
+  getWidgetsForSlotType,
+  getWidgetDef,
+} from '@/lib/widget-registry'
 
 // ─── Nav metadata (mirrors sidebar.tsx NAV_GROUPS) ───────────────────────────
 
@@ -82,16 +88,23 @@ const NAV_META: Record<string, {
 
 const ALL_NAV_IDS = ['home', 'work', 'finance', 'people', 'checki']
 
-// ─── Widget metadata ──────────────────────────────────────────────────────────
+// ─── Widget icon map ──────────────────────────────────────────────────────────
 
-const WIDGET_META: { id: string; label: string; sub: string; icon: React.ElementType }[] = [
-  { id: 'ai-agent',        label: 'AI Agent',        sub: 'Smart assistant + quick actions',       icon: Brain },
-  { id: 'need-approval',   label: 'Need Approval',   sub: 'Tasks waiting for your review',         icon: BellRing },
-  { id: 'stats',           label: 'Stats',           sub: 'Open, done, and assigned counts',       icon: BarChart3 },
-  { id: 'my-tasks',        label: 'My Tasks',        sub: 'Tasks currently assigned to you',       icon: ListTodo },
-  { id: 'assigned-by-you', label: 'Assigned by You', sub: 'Status breakdown of tasks you own',    icon: ClipboardList },
-  { id: 'projects',        label: 'Projects',        sub: 'Active projects overview',              icon: Folder },
-]
+const WIDGET_ICONS: Record<string, React.ElementType> = {
+  'ai-agent':        Brain,
+  'my-tasks':        ListTodo,
+  'need-approval':   BellRing,
+  'assigned-by-you': ClipboardList,
+  'projects':        Folder,
+  'team-activity':   Activity,
+  'overdue-tasks':   AlertTriangle,
+  'stat-open-tasks': ListTodo,
+  'stat-done-week':  CheckCircle2,
+  'stat-assigned':   ClipboardList,
+  'stat-overdue':    AlertTriangle,
+  'stat-projects':   Folder,
+  'stat-team':       Users,
+}
 
 // ─── Shared toggle ────────────────────────────────────────────────────────────
 
@@ -161,12 +174,10 @@ function SortableNavGroupRow({
         isDragging ? 'border-accent/30 bg-accent/5 shadow-xl z-50 opacity-95' : 'border-transparent',
       )}
     >
-      {/* Group row */}
       <div className={cn(
         'flex items-center gap-2 px-2.5 py-2.5 rounded-xl transition-colors duration-150 cursor-default',
         !isDragging && 'hover:bg-elevated/50',
       )}>
-        {/* Drag handle */}
         <button
           {...attributes}
           {...listeners}
@@ -176,7 +187,6 @@ function SortableNavGroupRow({
           <GripVertical className="h-3.5 w-3.5" />
         </button>
 
-        {/* Icon */}
         <div className={cn(
           'flex h-7 w-7 items-center justify-center rounded-lg flex-shrink-0 transition-colors',
           !hidden ? 'bg-accent/12' : 'bg-elevated',
@@ -184,7 +194,6 @@ function SortableNavGroupRow({
           <Icon className={cn('h-3.5 w-3.5 transition-colors', !hidden ? 'text-accent' : 'text-faint')} />
         </div>
 
-        {/* Label + sub-count badge */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">
             <p className={cn('text-[13px] font-medium leading-none transition-colors', !hidden ? 'text-ink' : 'text-muted')}>
@@ -199,7 +208,6 @@ function SortableNavGroupRow({
           <p className="text-[11px] text-faint mt-0.5">{meta.sub}</p>
         </div>
 
-        {/* Expand button */}
         <button
           onClick={onExpand}
           title={expanded ? 'Collapse pages' : 'Manage pages'}
@@ -212,7 +220,6 @@ function SortableNavGroupRow({
         <Toggle on={!hidden} onToggle={onToggle} />
       </div>
 
-      {/* Sub-page list — animated expand */}
       <AnimatePresence initial={false}>
         {expanded && (
           <motion.div
@@ -252,108 +259,23 @@ function SortableNavGroupRow({
   )
 }
 
-// ─── Sortable widget row ──────────────────────────────────────────────────────
-
-function SortableWidgetRow({
-  widget, onToggle, onResize,
-}: {
-  widget: HomeLayoutWidget
-  onToggle: () => void
-  onResize: (size: HomeLayoutWidget['size']) => void
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: widget.id })
-  const meta = WIDGET_META.find(w => w.id === widget.id)
-  if (!meta) return null
-  const Icon = meta.icon
-
-  return (
-    <div
-      ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn(
-        'flex items-center gap-2 px-2.5 py-2.5 rounded-xl border transition-all duration-150',
-        isDragging
-          ? 'border-accent/30 bg-accent/5 shadow-xl z-50 opacity-95'
-          : 'border-transparent hover:bg-elevated/50',
-      )}
-    >
-      {/* Drag handle */}
-      <button
-        {...attributes}
-        {...listeners}
-        tabIndex={-1}
-        className="flex-shrink-0 cursor-grab active:cursor-grabbing text-faint hover:text-muted transition-colors touch-none p-0.5 rounded"
-      >
-        <GripVertical className="h-3.5 w-3.5" />
-      </button>
-
-      {/* Icon */}
-      <div className={cn(
-        'flex h-7 w-7 items-center justify-center rounded-lg flex-shrink-0 transition-colors',
-        widget.visible ? 'bg-accent/12' : 'bg-elevated',
-      )}>
-        <Icon className={cn('h-3.5 w-3.5 transition-colors', widget.visible ? 'text-accent' : 'text-faint')} />
-      </div>
-
-      {/* Label */}
-      <div className="flex-1 min-w-0">
-        <p className={cn('text-[13px] font-medium leading-none transition-colors', widget.visible ? 'text-ink' : 'text-muted')}>
-          {meta.label}
-        </p>
-        <p className="text-[11px] text-faint mt-0.5">{meta.sub}</p>
-      </div>
-
-      {/* Size picker */}
-      <div className={cn(
-        'flex gap-0.5 rounded-md bg-elevated p-0.5 flex-shrink-0 transition-opacity duration-150',
-        !widget.visible && 'opacity-30 pointer-events-none',
-      )}>
-        {([
-          { key: 'third',      label: '⅓' },
-          { key: 'two-thirds', label: '⅔' },
-          { key: 'full',       label: '■' },
-        ] as { key: HomeLayoutWidget['size']; label: string }[]).map(s => (
-          <button
-            key={s.key}
-            onClick={() => onResize(s.key)}
-            title={s.key === 'third' ? '1/3 width' : s.key === 'two-thirds' ? '2/3 width' : 'Full width'}
-            className={cn(
-              'px-2 py-1 rounded text-[11px] font-bold transition-all duration-150 leading-none',
-              widget.size === s.key
-                ? 'bg-canvas text-ink shadow-sm'
-                : 'text-faint hover:text-muted',
-            )}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
-
-      <Toggle on={widget.visible} onToggle={onToggle} />
-    </div>
-  )
-}
-
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function InterfaceCustomizer() {
   const { prefs, updatePrefs } = useUIPreferences()
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
+  const [pickingSlot, setPickingSlot] = useState<HomeSlotId | null>(null)
 
-  // Build ordered lists
   const orderedNavIds = [
     ...prefs.navGroupOrder.filter(id => ALL_NAV_IDS.includes(id)),
     ...ALL_NAV_IDS.filter(id => !prefs.navGroupOrder.includes(id)),
   ]
-  const orderedWidgets = prefs.homeLayout
 
-  // Sensors for dnd-kit
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
-  // Nav group drag
   const handleNavDragEnd = useCallback((event: DragEndEvent) => {
     const { active, over } = event
     if (!over || active.id === over.id) return
@@ -362,46 +284,39 @@ export function InterfaceCustomizer() {
     updatePrefs({ navGroupOrder: arrayMove(orderedNavIds, oldIdx, newIdx) })
   }, [orderedNavIds, updatePrefs])
 
-  // Widget drag
-  const handleWidgetDragEnd = useCallback((event: DragEndEvent) => {
-    const { active, over } = event
-    if (!over || active.id === over.id) return
-    const ids = orderedWidgets.map(w => w.id)
-    const oldIdx = ids.indexOf(active.id as string)
-    const newIdx = ids.indexOf(over.id as string)
-    updatePrefs({ homeLayout: arrayMove(orderedWidgets, oldIdx, newIdx) })
-  }, [orderedWidgets, updatePrefs])
-
-  // Toggle nav group on/off
   const toggleNav = useCallback((id: string) => {
     const cur = prefs.hiddenNavGroups
     updatePrefs({ hiddenNavGroups: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] })
   }, [prefs.hiddenNavGroups, updatePrefs])
 
-  // Toggle a specific sub-page
   const toggleNavItem = useCallback((href: string) => {
     const cur = prefs.hiddenNavItems
     updatePrefs({ hiddenNavItems: cur.includes(href) ? cur.filter(x => x !== href) : [...cur, href] })
   }, [prefs.hiddenNavItems, updatePrefs])
 
-  // Toggle widget visibility
-  const toggleWidget = useCallback((id: string) => {
-    updatePrefs({
-      homeLayout: prefs.homeLayout.map(w => w.id === id ? { ...w, visible: !w.visible } : w),
-    })
-  }, [prefs.homeLayout, updatePrefs])
-
-  // Change widget size
-  const resizeWidget = useCallback((id: string, size: HomeLayoutWidget['size']) => {
-    updatePrefs({
-      homeLayout: prefs.homeLayout.map(w => w.id === id ? { ...w, size } : w),
-    })
-  }, [prefs.homeLayout, updatePrefs])
-
-  // Toggle expand/collapse for nav group sub-pages
   const toggleExpand = useCallback((id: string) => {
     setExpandedGroups(prev => ({ ...prev, [id]: !prev[id] }))
   }, [])
+
+  // Slot card (minimap) — shows current widget and opens picker on click
+  const SlotCard = ({ slotId, compact = false }: { slotId: HomeSlotId; compact?: boolean }) => {
+    const currentWidgetId = prefs.homeSlots[slotId]
+    const widget = getWidgetDef(currentWidgetId)
+    const WIcon = WIDGET_ICONS[currentWidgetId] ?? Brain
+    return (
+      <button
+        onClick={() => setPickingSlot(slotId)}
+        className="w-full text-left rounded-lg border border-line bg-elevated/30 hover:bg-elevated hover:border-accent/30 transition-all duration-150 group overflow-hidden"
+      >
+        <div className={cn('flex items-center gap-1.5 px-2', compact ? 'py-1' : 'py-2')}>
+          <WIcon className="h-3 w-3 text-faint group-hover:text-muted flex-shrink-0 transition-colors" />
+          <span className="text-[11px] font-medium text-muted group-hover:text-ink truncate transition-colors leading-tight">
+            {widget?.label ?? currentWidgetId}
+          </span>
+        </div>
+      </button>
+    )
+  }
 
   return (
     <div className="space-y-7">
@@ -436,22 +351,93 @@ export function InterfaceCustomizer() {
       {/* ── HOME PAGE ── */}
       <Section
         title="Home Page"
-        description="Drag to reorder. Use ½ for side-by-side or Full for the whole row."
+        description={pickingSlot ? undefined : 'Tap any slot to choose what it shows.'}
       >
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleWidgetDragEnd}>
-          <SortableContext items={orderedWidgets.map(w => w.id)} strategy={verticalListSortingStrategy}>
-            <div className="space-y-0.5">
-              {orderedWidgets.map(widget => (
-                <SortableWidgetRow
-                  key={widget.id}
-                  widget={widget}
-                  onToggle={() => toggleWidget(widget.id)}
-                  onResize={(size: HomeLayoutWidget['size']) => resizeWidget(widget.id, size)}
-                />
-              ))}
+        {pickingSlot !== null ? (
+          // ── Widget picker ──
+          <div>
+            <button
+              onClick={() => setPickingSlot(null)}
+              className="flex items-center gap-1.5 text-xs text-faint hover:text-muted mb-4 transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to layout
+            </button>
+
+            <p className="text-[11px] font-semibold text-muted uppercase tracking-wider mb-2">
+              {SLOT_LABEL_MAP[pickingSlot]}
+            </p>
+
+            <div className="space-y-1">
+              {getWidgetsForSlotType(SLOT_TYPE_MAP[pickingSlot]).map(widget => {
+                const WIcon = WIDGET_ICONS[widget.id] ?? Brain
+                const isCurrent = prefs.homeSlots[pickingSlot] === widget.id
+                return (
+                  <button
+                    key={widget.id}
+                    onClick={() => {
+                      updatePrefs({ homeSlots: { ...prefs.homeSlots, [pickingSlot]: widget.id } })
+                      setPickingSlot(null)
+                    }}
+                    className={cn(
+                      'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border transition-all duration-150 text-left',
+                      isCurrent
+                        ? 'border-accent/40 bg-accent/8'
+                        : 'border-transparent hover:bg-elevated/60',
+                    )}
+                  >
+                    <div className={cn(
+                      'flex h-7 w-7 items-center justify-center rounded-lg flex-shrink-0 transition-colors',
+                      isCurrent ? 'bg-accent/15' : 'bg-elevated',
+                    )}>
+                      <WIcon className={cn('h-3.5 w-3.5 transition-colors', isCurrent ? 'text-accent' : 'text-faint')} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className={cn('text-[13px] font-medium leading-none transition-colors', isCurrent ? 'text-ink' : 'text-muted')}>
+                        {widget.label}
+                      </p>
+                      <p className="text-[11px] text-faint mt-0.5 leading-snug">{widget.description}</p>
+                    </div>
+                    {isCurrent && (
+                      <div className="h-2 w-2 rounded-full bg-accent flex-shrink-0" />
+                    )}
+                  </button>
+                )
+              })}
             </div>
-          </SortableContext>
-        </DndContext>
+          </div>
+        ) : (
+          // ── Slot minimap — mirrors the real home page layout ──
+          <div className="space-y-1.5">
+
+            {/* Row 1: large left + small right */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <div className="col-span-2">
+                <SlotCard slotId="slot-a" />
+              </div>
+              <SlotCard slotId="slot-b" />
+            </div>
+
+            {/* Stats row */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <SlotCard slotId="stat-1" compact />
+              <SlotCard slotId="stat-2" compact />
+              <SlotCard slotId="stat-3" compact />
+            </div>
+
+            {/* Row 3: large left + stacked small right */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <div className="col-span-2">
+                <SlotCard slotId="slot-d" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <SlotCard slotId="slot-e" />
+                <SlotCard slotId="slot-f" />
+              </div>
+            </div>
+
+          </div>
+        )}
       </Section>
 
       <div className="h-px bg-line" />
