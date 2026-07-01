@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
+import { useUIPreferences } from '@/context/ui-preferences-context'
 import { AiAgentBox } from '@/components/overview/ai-agent-box'
 import { TaskDetailModal } from '@/components/modals/task-detail-modal'
 import { StatusBadge } from '@/components/ui/badge'
@@ -74,6 +75,7 @@ const PROJECT_COLOR_DOT: Record<string, string> = {
 
 export function DashboardClient({ tasks: initialTasks, teamMembers, positions, projects, companyId, currentUserId, userName }: DashboardClientProps) {
   const router = useRouter()
+  const { prefs } = useUIPreferences()
   const [tasks, setTasks] = useState(initialTasks)
   const [selectedTask, setSelectedTask] = useState<Task | null>(null)
   const [listModal, setListModal] = useState<{ title: string; tasks: Task[] } | null>(null)
@@ -85,6 +87,9 @@ export function DashboardClient({ tasks: initialTasks, teamMembers, positions, p
     document.body.style.overflow = listModal ? 'hidden' : ''
     return () => { document.body.style.overflow = '' }
   }, [listModal])
+
+  // Widget visibility — respects user's Interface customizer toggles
+  const isVis = (id: string) => prefs.homeLayout.find(w => w.id === id)?.visible !== false
 
   const getName = (id: string) => teamMembers.find(m => m.id === id)?.full_name ?? 'Unknown'
 
@@ -103,210 +108,222 @@ export function DashboardClient({ tasks: initialTasks, teamMembers, positions, p
     <div className="px-4 py-5 lg:px-6 space-y-4 max-w-5xl mx-auto">
 
       {/* ── Row 1: AI Agent + Need Approval ── */}
-      <div className="grid gap-4 lg:grid-cols-3">
+      {(isVis('ai-agent') || isVis('need-approval')) && (
+        <div className={cn('grid gap-4', isVis('ai-agent') && isVis('need-approval') ? 'lg:grid-cols-3' : '')}>
 
-        {/* AI Agent — prominent, 2/3 width. No wrapper border/overflow — box owns its own glow styling */}
-        <div className="lg:col-span-2">
-          <AiAgentBox
-            companyId={companyId}
-            currentUserId={currentUserId}
-            teamMembers={teamMembers}
-            positions={positions}
-          />
-        </div>
+          {isVis('ai-agent') && (
+            <div className={isVis('need-approval') ? 'lg:col-span-2' : ''}>
+              <AiAgentBox
+                companyId={companyId}
+                currentUserId={currentUserId}
+                teamMembers={teamMembers}
+                positions={positions}
+              />
+            </div>
+          )}
 
-        {/* Need Approval — right 1/3, same height */}
-        <div className="rounded-lg border border-line bg-surface overflow-hidden flex flex-col" style={{ height: 260 }}>
-          <div className="flex items-center gap-2 px-4 h-11 border-b border-line flex-shrink-0">
-            <BellRing className="h-3.5 w-3.5 text-amber-400" />
-            <h2 className="text-sm font-semibold text-ink">Need Approval</h2>
-            {approvals.length > 0 && (
-              <span className="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 tabular-nums">
-                {approvals.length}
-              </span>
-            )}
-          </div>
-          <div className="flex-1 overflow-y-auto">
-            {approvals.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full text-center px-4">
-                <CheckCircle2 className="h-6 w-6 text-faint mb-2" />
-                <p className="text-xs text-faint">Nothing waiting on you</p>
+          {isVis('need-approval') && (
+            <div className="rounded-lg border border-line bg-surface overflow-hidden flex flex-col" style={{ height: 260 }}>
+              <div className="flex items-center gap-2 px-4 h-11 border-b border-line flex-shrink-0">
+                <BellRing className="h-3.5 w-3.5 text-amber-400" />
+                <h2 className="text-sm font-semibold text-ink">Need Approval</h2>
+                {approvals.length > 0 && (
+                  <span className="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 tabular-nums">
+                    {approvals.length}
+                  </span>
+                )}
               </div>
-            ) : (
-              approvals.map(task => (
-                <button
-                  key={task.id}
-                  onClick={() => setSelectedTask(task)}
-                  className="w-full border-b border-line last:border-b-0 hover:bg-elevated/40 transition-all duration-150 ease-out text-left group overflow-hidden"
-                >
-                  <div className="flex items-center gap-3 px-4 py-3 group-hover:scale-[1.02] transition-transform duration-150 ease-out">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-500/10 text-amber-400 text-[9px] font-bold flex-shrink-0">
-                      {getInitials(getName(task.assignee_id))}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-ink truncate">{task.title}</p>
-                      <p className="text-[11px] text-faint truncate">{getName(task.assignee_id)}</p>
-                    </div>
-                    <ChevronRight className="h-3.5 w-3.5 text-faint flex-shrink-0" />
+              <div className="flex-1 overflow-y-auto">
+                {approvals.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center h-full text-center px-4">
+                    <CheckCircle2 className="h-6 w-6 text-faint mb-2" />
+                    <p className="text-xs text-faint">Nothing waiting on you</p>
                   </div>
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ── Row 2: 3 stat tiles ── */}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          {
-            label: 'Open tasks', value: inProgressList.length,
-            icon: ListTodo, iconCls: 'text-accent', bgCls: 'bg-accent/10',
-            onClick: () => { setListFilter(null); setListModal({ title: 'Open tasks', tasks: inProgressList }) },
-          },
-          {
-            label: 'Done this week', value: doneThisWeekList.length,
-            icon: CheckCircle2, iconCls: 'text-emerald-400', bgCls: 'bg-emerald-500/10',
-            onClick: () => setListModal({ title: 'Done this week', tasks: doneThisWeekList }),
-          },
-          {
-            label: 'Assigned by you', value: allAssigned.length,
-            icon: ListTodo, iconCls: 'text-faint', bgCls: 'bg-elevated',
-            onClick: () => { setListFilter(null); setListModal({ title: 'Tasks you assigned', tasks: allAssigned }) },
-          },
-        ].map(s => (
-          <button
-            key={s.label}
-            onClick={s.onClick}
-            className="text-left rounded-lg border border-line bg-surface hover:bg-elevated/60 hover:border-accent/30 transition-all duration-200 ease-out cursor-pointer group overflow-hidden"
-          >
-            <div className="p-4 group-hover:scale-[1.02] transition-transform duration-200 ease-out">
-              <div className={cn('flex h-7 w-7 items-center justify-center rounded-md mb-3', s.bgCls)}>
-                <s.icon className={cn('h-3.5 w-3.5', s.iconCls)} />
-              </div>
-              <p className="text-2xl font-bold text-ink tabular-nums leading-none">{s.value}</p>
-              <p className="text-[11px] text-faint mt-1">{s.label}</p>
-            </div>
-          </button>
-        ))}
-      </div>
-
-      {/* ── Row 3: My Tasks + right column ── */}
-      <div className="grid gap-4 lg:grid-cols-3">
-
-        {/* My Tasks */}
-        <div className="lg:col-span-2 rounded-lg border border-line bg-surface overflow-hidden">
-          <div className="flex items-center justify-between px-4 h-11 border-b border-line">
-            <h2 className="text-sm font-semibold text-ink">My Tasks</h2>
-            <a href="/my-tasks" className="flex items-center gap-1 text-xs text-accent font-medium hover:text-accent-hover transition-colors">
-              View all <ArrowUpRight className="h-3 w-3" />
-            </a>
-          </div>
-          {myTasks.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10 text-center">
-              <CheckCircle2 className="h-7 w-7 text-faint mb-2" />
-              <p className="text-sm font-medium text-faint">No tasks assigned to you</p>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-[1fr_80px_72px_100px] items-center gap-3 px-4 py-2 bg-elevated border-b border-line">
-                <span className="text-[11px] font-semibold text-faint uppercase tracking-wider pl-1">Task</span>
-                <span className="text-[11px] font-semibold text-faint uppercase tracking-wider">Type</span>
-                <span className="text-[11px] font-semibold text-faint uppercase tracking-wider">Due</span>
-                <span className="text-[11px] font-semibold text-faint uppercase tracking-wider">Status</span>
-              </div>
-              {myTasks.map(task => {
-                const due = fmtDue(task.due_date, task.status)
-                return (
-                  <button
-                    key={task.id}
-                    onClick={() => setSelectedTask(task)}
-                    className="relative w-full border-b border-line last:border-b-0 hover:bg-elevated/40 transition-all duration-150 ease-out text-left group overflow-hidden"
-                  >
-                    {task.priority === 'urgent' && (
-                      <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-danger z-10" />
-                    )}
-                    <div className="grid grid-cols-[1fr_80px_72px_100px] items-center gap-3 w-full px-4 py-2.5 group-hover:scale-[1.02] transition-transform duration-150 ease-out">
-                      <div className="flex items-center gap-2 min-w-0 pl-1">
-                        {task.priority === 'urgent'
-                          ? <AlertTriangle className="h-3 w-3 text-danger flex-shrink-0" />
-                          : <div className="h-1.5 w-1.5 rounded-full border border-line flex-shrink-0" />
-                        }
-                        <span className="text-sm font-medium text-ink truncate">{task.title}</span>
+                ) : (
+                  approvals.map(task => (
+                    <button
+                      key={task.id}
+                      onClick={() => setSelectedTask(task)}
+                      className="w-full border-b border-line last:border-b-0 hover:bg-elevated/40 transition-all duration-150 ease-out text-left group overflow-hidden"
+                    >
+                      <div className="flex items-center gap-3 px-4 py-3 group-hover:scale-[1.02] transition-transform duration-150 ease-out">
+                        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-500/10 text-amber-400 text-[9px] font-bold flex-shrink-0">
+                          {getInitials(getName(task.assignee_id))}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-ink truncate">{task.title}</p>
+                          <p className="text-[11px] text-faint truncate">{getName(task.assignee_id)}</p>
+                        </div>
+                        <ChevronRight className="h-3.5 w-3.5 text-faint flex-shrink-0" />
                       </div>
-                      <span className="text-[11px] text-faint capitalize truncate">{task.checklist_type}</span>
-                      <span className={cn('text-xs tabular-nums', due ? due.cls : 'text-faint')}>
-                        {due ? due.label : '—'}
-                      </span>
-                      <StatusBadge status={task.status as TaskStatus} />
-                    </div>
-                  </button>
-                )
-              })}
-            </>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
           )}
         </div>
+      )}
 
-        {/* Right: Assigned summary + Projects */}
-        <div className="flex flex-col gap-4">
-
-          {/* Assigned by you — breakdown */}
-          <div className="rounded-lg border border-line bg-surface overflow-hidden">
-            <div className="flex items-center justify-between px-4 h-11 border-b border-line">
-              <h2 className="text-sm font-semibold text-ink">Assigned by you</h2>
-              <button
-                onClick={() => { setListFilter(null); setListModal({ title: 'Tasks you assigned', tasks: allAssigned }) }}
-                className="flex items-center gap-1 text-xs text-accent font-medium hover:text-accent-hover transition-colors"
-              >
-                See all <ArrowUpRight className="h-3 w-3" />
-              </button>
-            </div>
-            <div className="px-4 py-3 space-y-1">
-              {[
-                { label: 'In progress', count: allAssigned.filter(t => t.status === 3).length, cls: 'bg-blue-500/10 text-blue-300' },
-                { label: 'Awaiting',    count: allAssigned.filter(t => t.status === 2).length, cls: 'bg-amber-500/10 text-amber-300' },
-                { label: 'Completed',   count: allAssigned.filter(t => t.status === 1).length, cls: 'bg-emerald-500/10 text-emerald-400' },
-              ].map(row => (
-                <div key={row.label} className="flex items-center justify-between py-1">
-                  <span className="text-xs text-muted">{row.label}</span>
-                  <span className={cn('text-[11px] font-bold px-2 py-0.5 rounded tabular-nums', row.cls)}>{row.count}</span>
+      {/* ── Row 2: 3 stat tiles ── */}
+      {isVis('stats') && (
+        <div className="grid grid-cols-3 gap-3">
+          {[
+            {
+              label: 'Open tasks', value: inProgressList.length,
+              icon: ListTodo, iconCls: 'text-accent', bgCls: 'bg-accent/10',
+              onClick: () => { setListFilter(null); setListModal({ title: 'Open tasks', tasks: inProgressList }) },
+            },
+            {
+              label: 'Done this week', value: doneThisWeekList.length,
+              icon: CheckCircle2, iconCls: 'text-emerald-400', bgCls: 'bg-emerald-500/10',
+              onClick: () => setListModal({ title: 'Done this week', tasks: doneThisWeekList }),
+            },
+            {
+              label: 'Assigned by you', value: allAssigned.length,
+              icon: ListTodo, iconCls: 'text-faint', bgCls: 'bg-elevated',
+              onClick: () => { setListFilter(null); setListModal({ title: 'Tasks you assigned', tasks: allAssigned }) },
+            },
+          ].map(s => (
+            <button
+              key={s.label}
+              onClick={s.onClick}
+              className="text-left rounded-lg border border-line bg-surface hover:bg-elevated/60 hover:border-accent/30 transition-all duration-200 ease-out cursor-pointer group overflow-hidden"
+            >
+              <div className="p-4 group-hover:scale-[1.02] transition-transform duration-200 ease-out">
+                <div className={cn('flex h-7 w-7 items-center justify-center rounded-md mb-3', s.bgCls)}>
+                  <s.icon className={cn('h-3.5 w-3.5', s.iconCls)} />
                 </div>
-              ))}
-              <div className="pt-2 mt-1 border-t border-line flex items-center justify-between">
-                <span className="text-xs font-semibold text-ink">Total</span>
-                <span className="text-xs font-bold text-ink tabular-nums">{allAssigned.length}</span>
+                <p className="text-2xl font-bold text-ink tabular-nums leading-none">{s.value}</p>
+                <p className="text-[11px] text-faint mt-1">{s.label}</p>
               </div>
-            </div>
-          </div>
+            </button>
+          ))}
+        </div>
+      )}
 
-          {/* Projects */}
-          {projects.length > 0 && (
-            <div className="rounded-lg border border-line bg-surface overflow-hidden">
+      {/* ── Row 3: My Tasks + right column ── */}
+      {(isVis('my-tasks') || isVis('assigned-by-you') || isVis('projects')) && (
+        <div className={cn('grid gap-4', isVis('my-tasks') && (isVis('assigned-by-you') || isVis('projects')) ? 'lg:grid-cols-3' : '')}>
+
+          {/* My Tasks */}
+          {isVis('my-tasks') && (
+            <div className={cn('rounded-lg border border-line bg-surface overflow-hidden', isVis('assigned-by-you') || isVis('projects') ? 'lg:col-span-2' : '')}>
               <div className="flex items-center justify-between px-4 h-11 border-b border-line">
-                <div className="flex items-center gap-2">
-                  <Folder className="h-3.5 w-3.5 text-faint" />
-                  <h2 className="text-sm font-semibold text-ink">Projects</h2>
-                </div>
-                <a href="/projects" className="flex items-center gap-1 text-xs text-accent font-medium hover:text-accent-hover transition-colors">
+                <h2 className="text-sm font-semibold text-ink">My Tasks</h2>
+                <a href="/my-tasks" className="flex items-center gap-1 text-xs text-accent font-medium hover:text-accent-hover transition-colors">
                   View all <ArrowUpRight className="h-3 w-3" />
                 </a>
               </div>
-              <div className="flex flex-col gap-1 p-3 overflow-y-auto" style={{ maxHeight: 136 }}>
-                {projects.map(project => (
-                  <a
-                    key={project.id}
-                    href={`/projects/${project.id}`}
-                    className="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs font-medium text-muted hover:text-ink hover:bg-elevated/60 transition-colors flex-shrink-0"
-                  >
-                    <span className={cn('h-1.5 w-1.5 rounded-full flex-shrink-0', PROJECT_COLOR_DOT[project.color] ?? 'bg-faint')} />
-                    {project.name}
-                  </a>
-                ))}
-              </div>
+              {myTasks.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-10 text-center">
+                  <CheckCircle2 className="h-7 w-7 text-faint mb-2" />
+                  <p className="text-sm font-medium text-faint">No tasks assigned to you</p>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-[1fr_80px_72px_100px] items-center gap-3 px-4 py-2 bg-elevated border-b border-line">
+                    <span className="text-[11px] font-semibold text-faint uppercase tracking-wider pl-1">Task</span>
+                    <span className="text-[11px] font-semibold text-faint uppercase tracking-wider">Type</span>
+                    <span className="text-[11px] font-semibold text-faint uppercase tracking-wider">Due</span>
+                    <span className="text-[11px] font-semibold text-faint uppercase tracking-wider">Status</span>
+                  </div>
+                  {myTasks.map(task => {
+                    const due = fmtDue(task.due_date, task.status)
+                    return (
+                      <button
+                        key={task.id}
+                        onClick={() => setSelectedTask(task)}
+                        className="relative w-full border-b border-line last:border-b-0 hover:bg-elevated/40 transition-all duration-150 ease-out text-left group overflow-hidden"
+                      >
+                        {task.priority === 'urgent' && (
+                          <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-danger z-10" />
+                        )}
+                        <div className="grid grid-cols-[1fr_80px_72px_100px] items-center gap-3 w-full px-4 py-2.5 group-hover:scale-[1.02] transition-transform duration-150 ease-out">
+                          <div className="flex items-center gap-2 min-w-0 pl-1">
+                            {task.priority === 'urgent'
+                              ? <AlertTriangle className="h-3 w-3 text-danger flex-shrink-0" />
+                              : <div className="h-1.5 w-1.5 rounded-full border border-line flex-shrink-0" />
+                            }
+                            <span className="text-sm font-medium text-ink truncate">{task.title}</span>
+                          </div>
+                          <span className="text-[11px] text-faint capitalize truncate">{task.checklist_type}</span>
+                          <span className={cn('text-xs tabular-nums', due ? due.cls : 'text-faint')}>
+                            {due ? due.label : '—'}
+                          </span>
+                          <StatusBadge status={task.status as TaskStatus} />
+                        </div>
+                      </button>
+                    )
+                  })}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Right column: Assigned + Projects stacked */}
+          {(isVis('assigned-by-you') || isVis('projects')) && (
+            <div className="flex flex-col gap-4">
+
+              {isVis('assigned-by-you') && (
+                <div className="rounded-lg border border-line bg-surface overflow-hidden">
+                  <div className="flex items-center justify-between px-4 h-11 border-b border-line">
+                    <h2 className="text-sm font-semibold text-ink">Assigned by you</h2>
+                    <button
+                      onClick={() => { setListFilter(null); setListModal({ title: 'Tasks you assigned', tasks: allAssigned }) }}
+                      className="flex items-center gap-1 text-xs text-accent font-medium hover:text-accent-hover transition-colors"
+                    >
+                      See all <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <div className="px-4 py-3 space-y-1">
+                    {[
+                      { label: 'In progress', count: allAssigned.filter(t => t.status === 3).length, cls: 'bg-blue-500/10 text-blue-300' },
+                      { label: 'Awaiting',    count: allAssigned.filter(t => t.status === 2).length, cls: 'bg-amber-500/10 text-amber-300' },
+                      { label: 'Completed',   count: allAssigned.filter(t => t.status === 1).length, cls: 'bg-emerald-500/10 text-emerald-400' },
+                    ].map(row => (
+                      <div key={row.label} className="flex items-center justify-between py-1">
+                        <span className="text-xs text-muted">{row.label}</span>
+                        <span className={cn('text-[11px] font-bold px-2 py-0.5 rounded tabular-nums', row.cls)}>{row.count}</span>
+                      </div>
+                    ))}
+                    <div className="pt-2 mt-1 border-t border-line flex items-center justify-between">
+                      <span className="text-xs font-semibold text-ink">Total</span>
+                      <span className="text-xs font-bold text-ink tabular-nums">{allAssigned.length}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {isVis('projects') && projects.length > 0 && (
+                <div className="rounded-lg border border-line bg-surface overflow-hidden">
+                  <div className="flex items-center justify-between px-4 h-11 border-b border-line">
+                    <div className="flex items-center gap-2">
+                      <Folder className="h-3.5 w-3.5 text-faint" />
+                      <h2 className="text-sm font-semibold text-ink">Projects</h2>
+                    </div>
+                    <a href="/projects" className="flex items-center gap-1 text-xs text-accent font-medium hover:text-accent-hover transition-colors">
+                      View all <ArrowUpRight className="h-3 w-3" />
+                    </a>
+                  </div>
+                  <div className="flex flex-col gap-1 p-3 overflow-y-auto" style={{ maxHeight: 136 }}>
+                    {projects.map(project => (
+                      <a
+                        key={project.id}
+                        href={`/projects/${project.id}`}
+                        className="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs font-medium text-muted hover:text-ink hover:bg-elevated/60 transition-colors flex-shrink-0"
+                      >
+                        <span className={cn('h-1.5 w-1.5 rounded-full flex-shrink-0', PROJECT_COLOR_DOT[project.color] ?? 'bg-faint')} />
+                        {project.name}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
-      </div>
+      )}
 
       {/* ── Modal ── */}
       {mounted && listModal && createPortal(

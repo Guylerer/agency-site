@@ -3,6 +3,9 @@
 -- Run this in Supabase SQL Editor
 -- ============================================
 
+-- ── Migration: UI Preferences (run once) ──
+-- ALTER TABLE users ADD COLUMN IF NOT EXISTS ui_preferences JSONB DEFAULT '{}'::jsonb;
+
 -- Enable UUID extension
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 

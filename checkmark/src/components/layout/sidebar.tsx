@@ -10,9 +10,13 @@ import {
   CheckSquare, ClipboardCheck, Folder,
   Users, BarChart3, Eye, Sparkles, MessageSquare, History, Clock, DollarSign, TrendingUp,
   Activity, Receipt, Target, ArrowLeftRight,
+  SlidersHorizontal, X,
 } from 'lucide-react'
 import { CheckiSidebarPanel } from '@/components/layout/checki-sidebar-panel'
-import { motion } from 'framer-motion'
+import { motion, AnimatePresence } from 'framer-motion'
+import { useUIPreferences } from '@/context/ui-preferences-context'
+import type { UIPreferences } from '@/lib/ui-preferences'
+import { InterfaceCustomizer } from '@/components/settings/interface-customizer'
 
 interface NavItem {
   label: string
@@ -101,11 +105,23 @@ const labelVariants = {
   closed: { opacity: 0, x: -6, transition: { duration: 0.1,  ease: 'easeIn'  } },
 }
 
-function getVisibleGroups(level: number): NavGroup[] {
-  return NAV_GROUPS.map(g => ({
-    ...g,
-    items: g.items.filter(item => level >= (item.minLevel ?? 1)),
-  })).filter(g => level >= g.minLevel && g.items.length > 0)
+function getVisibleGroups(level: number, prefs: UIPreferences): NavGroup[] {
+  const allIds = NAV_GROUPS.map(g => g.id)
+  const ordered = [
+    ...prefs.navGroupOrder.filter(id => allIds.includes(id)),
+    ...allIds.filter(id => !prefs.navGroupOrder.includes(id)),
+  ]
+  return ordered
+    .map(id => NAV_GROUPS.find(g => g.id === id))
+    .filter((g): g is NavGroup => !!g)
+    .filter(g => level >= g.minLevel && !prefs.hiddenNavGroups.includes(g.id))
+    .map(g => ({
+      ...g,
+      items: g.items
+        .filter(item => level >= (item.minLevel ?? 1))
+        .filter(item => !(prefs.hiddenNavItems ?? []).includes(item.href)),
+    }))
+    .filter(g => g.items.length > 0)
 }
 
 function detectActiveGroup(pathname: string, groups: NavGroup[]): string {
@@ -133,12 +149,14 @@ interface SidebarProps {
 export function Sidebar({ userName = 'My Account', userRoleLabel, userRole, roleLevel, role }: SidebarProps) {
   const pathname = usePathname()
   const level    = roleLevel ?? (role === 'worker' ? 1 : role === 'owner' ? 5 : 3)
-  const groups   = getVisibleGroups(level)
+  const { prefs } = useUIPreferences()
+  const groups   = getVisibleGroups(level, prefs)
 
   const [activeGroupId, setActiveGroupId] = useState<string>(() => detectActiveGroup(pathname, groups))
   const [isExpanded, setIsExpanded] = useState(false)
   const [hoveredGroupId, setHoveredGroupId] = useState<string | null>(null)
   const [hoveredItemHref, setHoveredItemHref] = useState<string | null>(null)
+  const [customizerOpen, setCustomizerOpen] = useState(false)
 
   useEffect(() => {
     const id = detectActiveGroup(pathname, groups)
@@ -150,6 +168,7 @@ export function Sidebar({ userName = 'My Account', userRoleLabel, userRole, role
   const activeGroup = groups.find(g => g.id === displayGroupId) ?? groups[0]
 
   return (
+    <>
     <motion.aside
       className="hidden lg:flex fixed left-0 top-16 z-30 bg-surface overflow-hidden flex-shrink-0"
       style={{ height: 'calc(100vh - 4rem)' }}
@@ -192,6 +211,22 @@ export function Sidebar({ userName = 'My Account', userRoleLabel, userRole, role
           })}
         </nav>
 
+        {/* ── Interface button — bottom of icon strip ── */}
+        <div className="pb-3 px-2 flex-shrink-0">
+          <button
+            onClick={() => setCustomizerOpen(v => !v)}
+            title="Customize interface"
+            className={cn(
+              'relative flex flex-col items-center justify-center w-full py-3 rounded-xl gap-1.5 transition-all duration-200 ease-out hover:scale-[1.08]',
+              customizerOpen && 'bg-elevated',
+            )}
+          >
+            <SlidersHorizontal className={cn('h-6 w-6 transition-colors duration-150', customizerOpen ? 'text-accent' : 'text-faint')} />
+            <span className={cn('text-[11px] font-semibold leading-none transition-colors duration-150', customizerOpen ? 'text-accent' : 'text-faint')}>
+              Layout
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* ── Sub-nav panel — slides in on hover ── */}
@@ -284,5 +319,52 @@ export function Sidebar({ userName = 'My Account', userRoleLabel, userRole, role
         {/* Bottom: sign out + user card */}
       </motion.div>
     </motion.aside>
+
+    {/* ── Interface customizer panel ── */}
+    <AnimatePresence>
+      {customizerOpen && (
+        <>
+          {/* Backdrop */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-[35]"
+            onClick={() => setCustomizerOpen(false)}
+          />
+
+          {/* Panel */}
+          <motion.div
+            initial={{ opacity: 0, x: -12 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -12 }}
+            transition={{ type: 'spring', stiffness: 340, damping: 28 }}
+            className="fixed left-[72px] top-16 z-[36] flex flex-col bg-surface border-r border-line shadow-2xl"
+            style={{ width: 320, height: 'calc(100vh - 4rem)' }}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-4 border-b border-line flex-shrink-0">
+              <div className="flex items-center gap-2.5">
+                <SlidersHorizontal className="h-4 w-4 text-accent" />
+                <span className="text-sm font-semibold text-ink">Interface</span>
+              </div>
+              <button
+                onClick={() => setCustomizerOpen(false)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-faint hover:text-ink hover:bg-elevated transition-colors"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Content */}
+            <div className="flex-1 overflow-y-auto px-4 py-5 scrollbar-none">
+              <InterfaceCustomizer />
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  </>
   )
 }

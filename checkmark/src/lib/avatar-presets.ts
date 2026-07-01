@@ -41,7 +41,7 @@ export function getPresetBackground(avatarUrl: string | null | undefined): strin
   return AVATAR_PRESETS.find(p => p.key === key)?.bg ?? null
 }
 
-/** True if the avatar_url is a real photo (not a preset, not null). */
+/** True if the avatar_url is a real photo URL (not a cfg:, fig:, or null value). */
 export function isPhotoUrl(avatarUrl: string | null | undefined): boolean {
-  return !!avatarUrl && !avatarUrl.startsWith('cfg:')
+  return !!avatarUrl && !avatarUrl.startsWith('cfg:') && !avatarUrl.startsWith('fig:')
 }

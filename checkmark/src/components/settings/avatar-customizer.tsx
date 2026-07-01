@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Check, Loader2, AlertCircle } from 'lucide-react'
+import { Check, Loader2, AlertCircle, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { AVATAR_PRESETS, GRADIENT_PRESETS, SOLID_PRESETS } from '@/lib/avatar-presets'
 import { updateProfile } from '@/app/actions/profile'
@@ -13,6 +13,7 @@ interface AvatarCustomizerProps {
   currentPresetKey: string | null
   onSaved: (newAvatarUrl: string | null) => void
   onCancel: () => void
+  onCreateFigure?: () => void
 }
 
 const PREVIEW_CONFIGS = [
@@ -27,6 +28,7 @@ export function AvatarCustomizer({
   currentPresetKey,
   onSaved,
   onCancel,
+  onCreateFigure,
 }: AvatarCustomizerProps) {
   const [selected, setSelected] = useState<string | null>(currentPresetKey)
   const [saving, setSaving]     = useState(false)
@@ -183,6 +185,25 @@ export function AvatarCustomizer({
           {selected === null && <Check className="h-3.5 w-3.5 ml-1 flex-shrink-0" />}
         </button>
       </div>
+
+      {/* Figure avatar entry point */}
+      {onCreateFigure && (
+        <div className="border-t border-line pt-4">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-faint mb-2.5">Illustrated</p>
+          <button
+            type="button"
+            onClick={onCreateFigure}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl border border-dashed border-accent/40 bg-accent/5 hover:bg-accent/10 text-accent transition-colors group"
+          >
+            <Sparkles className="h-4 w-4 flex-shrink-0" />
+            <div className="text-left flex-1">
+              <p className="text-sm font-semibold">Create figure avatar</p>
+              <p className="text-xs opacity-70">Build a custom illustrated character</p>
+            </div>
+            <Check className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
+          </button>
+        </div>
+      )}
 
       {/* Error message */}
       {errorMsg && (

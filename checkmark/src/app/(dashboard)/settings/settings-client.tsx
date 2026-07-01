@@ -26,7 +26,10 @@ import {
 } from '@/components/settings/custom-theme-editor'
 import { AnimatePresence } from 'framer-motion'
 import { getPresetBackground } from '@/lib/avatar-presets'
+import { isFigureUrl, decodeFigureConfig } from '@/lib/avatar-figure'
 import { AvatarCustomizer } from '@/components/settings/avatar-customizer'
+import { FigureCustomizer } from '@/components/settings/figure-customizer'
+import { AvatarFigure } from '@/components/ui/avatar-figure'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -439,7 +442,8 @@ export function SettingsClient({
   const [deletingSession, setDeletingSession] = useState<string | null>(null)
 
   // avatar customizer
-  const [customizerOpen, setCustomizerOpen]     = useState(false)
+  type CustomizerMode = 'color' | 'figure' | null
+  const [customizerMode, setCustomizerMode]     = useState<CustomizerMode>(null)
   const [currentAvatarUrl, setCurrentAvatarUrl] = useState(user.avatar_url ?? null)
 
   useEffect(() => {
@@ -619,8 +623,9 @@ export function SettingsClient({
   const set = (field: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm(f => ({ ...f, [field]: e.target.value }))
 
-  const avatarColor = avatarColors[user.full_name.charCodeAt(0) % avatarColors.length]
-  const currentBg   = getPresetBackground(currentAvatarUrl)
+  const avatarColor  = avatarColors[user.full_name.charCodeAt(0) % avatarColors.length]
+  const currentBg    = getPresetBackground(currentAvatarUrl)
+  const figureCfg    = isFigureUrl(currentAvatarUrl) ? decodeFigureConfig(currentAvatarUrl) : null
   const isManager = ['owner', 'ceo', 'senior_manager', 'manager', 'field_manager', 'co_owner'].includes(user.role)
   const isOwner   = ['owner', 'co_owner'].includes(user.role)
   const level     = isOwner ? 5 : isManager ? 3 : 1
@@ -706,19 +711,25 @@ export function SettingsClient({
                   <div className="flex-shrink-0">
                     <button
                       type="button"
-                      onClick={() => setCustomizerOpen(v => !v)}
+                      onClick={() => setCustomizerMode(m => m ? null : (figureCfg ? 'figure' : 'color'))}
                       className="group relative block"
-                      aria-label={customizerOpen ? 'Close avatar editor' : 'Customize avatar'}
+                      aria-label={customizerMode ? 'Close avatar editor' : 'Customize avatar'}
                     >
                       <div
                         className={cn(
-                          'h-20 w-20 flex items-center justify-center rounded-2xl text-2xl font-bold select-none transition-all duration-300',
-                          currentBg ? 'text-white' : avatarColor,
-                          customizerOpen && 'ring-2 ring-accent/50'
+                          'h-20 w-20 flex items-center justify-center rounded-2xl select-none overflow-hidden transition-all duration-300',
+                          !figureCfg && !currentBg && avatarColor,
+                          customizerMode && 'ring-2 ring-accent/50'
                         )}
-                        style={currentBg ? { background: currentBg } : undefined}
+                        style={!figureCfg && currentBg ? { background: currentBg } : undefined}
                       >
-                        {getInitials(user.full_name)}
+                        {figureCfg ? (
+                          <AvatarFigure config={figureCfg} size={80} crop />
+                        ) : (
+                          <span className={cn('text-2xl font-bold', currentBg && 'text-white')}>
+                            {getInitials(user.full_name)}
+                          </span>
+                        )}
                       </div>
                       <div className="absolute inset-0 rounded-2xl flex items-center justify-center transition-all duration-200 bg-black/0 group-hover:bg-black/30">
                         <Pencil className="h-5 w-5 text-white drop-shadow-sm opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
@@ -792,17 +803,25 @@ export function SettingsClient({
               </div>
 
               {/* Avatar customizer panel */}
-              <AnimatePresence>
-                {customizerOpen && (
+              <AnimatePresence mode="wait">
+                {customizerMode === 'color' && (
                   <AvatarCustomizer
+                    key="color"
                     initials={getInitials(user.full_name)}
                     autoColorClass={avatarColor}
                     currentPresetKey={currentAvatarUrl?.startsWith('cfg:') ? currentAvatarUrl.slice(4) : null}
-                    onSaved={(newUrl) => {
-                      setCurrentAvatarUrl(newUrl)
-                      setCustomizerOpen(false)
-                    }}
-                    onCancel={() => setCustomizerOpen(false)}
+                    onSaved={(newUrl) => { setCurrentAvatarUrl(newUrl); setCustomizerMode(null) }}
+                    onCancel={() => setCustomizerMode(null)}
+                    onCreateFigure={() => setCustomizerMode('figure')}
+                  />
+                )}
+                {customizerMode === 'figure' && (
+                  <FigureCustomizer
+                    key="figure"
+                    currentAvatarUrl={currentAvatarUrl}
+                    onSaved={(newUrl) => { setCurrentAvatarUrl(newUrl); setCustomizerMode(null) }}
+                    onCancel={() => setCustomizerMode(null)}
+                    onBack={() => setCustomizerMode('color')}
                   />
                 )}
               </AnimatePresence>
@@ -1302,7 +1321,6 @@ export function SettingsClient({
               </div>
             </div>
           )}
-
 
         </main>
       </div>

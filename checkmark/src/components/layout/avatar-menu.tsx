@@ -6,6 +6,8 @@ import { createClient } from '@/lib/supabase-browser'
 import { Settings, LogOut, Sun, Moon, Monitor } from 'lucide-react'
 import { getInitials, cn } from '@/lib/utils'
 import { getPresetBackground, isPhotoUrl } from '@/lib/avatar-presets'
+import { isFigureUrl, decodeFigureConfig } from '@/lib/avatar-figure'
+import { AvatarFigure } from '@/components/ui/avatar-figure'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useSettingsModal } from './settings-context'
 
@@ -102,8 +104,9 @@ export function AvatarMenu() {
   const colorClass = profile?.name
     ? AVATAR_COLORS[profile.name.charCodeAt(0) % AVATAR_COLORS.length]
     : AVATAR_COLORS[0]
-  const presetBg  = getPresetBackground(profile?.avatar)
-  const showPhoto = isPhotoUrl(profile?.avatar)
+  const presetBg   = getPresetBackground(profile?.avatar)
+  const showPhoto  = isPhotoUrl(profile?.avatar)
+  const figureCfg  = isFigureUrl(profile?.avatar) ? decodeFigureConfig(profile?.avatar) : null
 
   return (
     <div className="relative" ref={ref}>
@@ -115,6 +118,8 @@ export function AvatarMenu() {
       >
         {showPhoto ? (
           <img src={profile!.avatar!} alt={profile!.name} className="h-full w-full object-cover" />
+        ) : figureCfg ? (
+          <AvatarFigure config={figureCfg} size={36} crop />
         ) : (
           <div
             className={cn('h-full w-full flex items-center justify-center text-xs font-bold', !presetBg && colorClass)}
@@ -138,12 +143,14 @@ export function AvatarMenu() {
             {/* User info */}
             <div className="flex items-center gap-3 px-4 py-3.5 border-b border-line">
               <div
-                className={cn('flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold flex-shrink-0 overflow-hidden', !showPhoto && !presetBg && colorClass)}
-                style={presetBg ? { background: presetBg, color: 'white' } : undefined}
+                className={cn('flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold flex-shrink-0 overflow-hidden', !showPhoto && !presetBg && !figureCfg && colorClass)}
+                style={!figureCfg && presetBg ? { background: presetBg, color: 'white' } : undefined}
               >
                 {showPhoto
                   ? <img src={profile!.avatar!} alt={profile!.name} className="h-full w-full object-cover" />
-                  : initials
+                  : figureCfg
+                    ? <AvatarFigure config={figureCfg} size={40} crop />
+                    : initials
                 }
               </div>
               <div className="min-w-0">

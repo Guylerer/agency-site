@@ -8,6 +8,8 @@ import { SettingsModal } from '@/components/layout/settings-modal'
 import { getRoleLabel } from '@/lib/utils'
 import { getEffectiveLevel, getPrimaryRole, ROLE_LABELS } from '@/lib/roles'
 import { upsertSession } from '@/app/actions/profile'
+import { UIPreferencesProvider } from '@/context/ui-preferences-context'
+import { decodeUIPrefs } from '@/lib/ui-preferences'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
@@ -17,7 +19,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   const { data: profile } = await supabase
     .from('users')
-    .select('full_name, role, roles, company_id, can_invite_members')
+    .select('full_name, role, roles, company_id, can_invite_members, ui_preferences')
     .eq('id', user.id)
     .single()
 
@@ -41,7 +43,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
     ? userRoles.map(r => ROLE_LABELS[r] ?? getRoleLabel(r)).join(' · ')
     : (ROLE_LABELS[primaryRole] ?? getRoleLabel(primaryRole))
 
+  const uiPrefs = decodeUIPrefs((profile as { ui_preferences?: unknown })?.ui_preferences ?? null)
+
   return (
+    <UIPreferencesProvider initialPrefs={uiPrefs}>
     <SettingsProvider>
       <div className="h-screen overflow-hidden flex canvas-texture">
         <Sidebar userName={userName} userRoleLabel={roleLabel} roleLevel={effectiveLevel} />
@@ -55,5 +60,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <SettingsModal />
       </div>
     </SettingsProvider>
+    </UIPreferencesProvider>
   )
 }
