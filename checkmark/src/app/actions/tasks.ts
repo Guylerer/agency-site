@@ -165,3 +165,37 @@ export async function updateTaskStatus(taskId: string, updates: { status?: numbe
   revalidatePath('/my-tasks')
   revalidatePath('/overview')
 }
+
+export async function createTask(data: {
+  title: string
+  assignee_id?: string
+  priority?: string
+  department?: string
+  checklist_type?: string
+}): Promise<{ error?: string; id?: string }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  const { data: profile } = await supabase
+    .from('users').select('company_id').eq('id', user.id).single()
+  if (!profile?.company_id) return { error: 'No company' }
+
+  const { data: task, error } = await supabase.from('tasks').insert({
+    company_id: profile.company_id,
+    title: data.title.trim(),
+    status: 3,
+    assignee_id: data.assignee_id || user.id,
+    manager_id: user.id,
+    priority: data.priority || null,
+    department: data.department || '',
+    checklist_type: data.checklist_type || 'daily',
+  }).select('id').single()
+
+  if (error) return { error: error.message }
+
+  revalidatePath('/tasks')
+  revalidatePath('/my-tasks')
+  revalidatePath('/overview')
+  return { id: (task as { id: string }).id }
+}

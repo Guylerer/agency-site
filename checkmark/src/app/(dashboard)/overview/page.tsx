@@ -21,21 +21,39 @@ export default async function OverviewPage() {
     ? (profile.roles as string[])
     : [profile?.role ?? 'worker']
 
-  // Level 1 (workers) go to their own task view
   if (getEffectiveLevel(userRoles) < 2) redirect('/my-tasks')
 
   const companyId = profile.company_id
 
-  const [{ data: tasks }, { data: teamMembers }, { data: positions }, { data: projects }] = await Promise.all([
+  const now = new Date()
+  const weekStart = new Date(now)
+  weekStart.setDate(now.getDate() - now.getDay())
+  weekStart.setHours(0, 0, 0, 0)
+  const weekStartStr = weekStart.toISOString().split('T')[0]
+
+  const [
+    { data: tasks },
+    { data: teamMembers },
+    { data: positions },
+    { data: projects },
+    { data: notes },
+    { data: calendarEvents },
+    { data: invoices },
+    { data: transactions },
+    { data: budgets },
+    { data: announcements },
+    { data: timeEntries },
+    { data: workerRates },
+  ] = await Promise.all([
     supabase
       .from('tasks')
       .select('id, title, description, status, checklist_type, department, days_open, assignee_id, manager_id, priority, due_date, checklist_id, checked_items, task_items, rejection_reason, created_at, updated_at')
       .eq('company_id', companyId)
-      .or(`due_date.is.null,due_date.lte.${new Date().toISOString().split('T')[0]}`)
+      .or(`due_date.is.null,due_date.lte.${now.toISOString().split('T')[0]}`)
       .order('created_at', { ascending: false }),
     supabase
       .from('users')
-      .select('id, full_name, role, department, position')
+      .select('id, full_name, role, department, position, created_at')
       .eq('company_id', companyId),
     supabase
       .from('company_positions')
@@ -47,6 +65,49 @@ export default async function OverviewPage() {
       .select('id, name, description, color, created_by')
       .eq('company_id', companyId)
       .order('created_at', { ascending: true }),
+    supabase
+      .from('notes')
+      .select('id, user_id, title, content, pinned, created_at, updated_at')
+      .eq('company_id', companyId)
+      .order('updated_at', { ascending: false })
+      .limit(50),
+    supabase
+      .from('calendar_events')
+      .select('id, user_id, title, description, start_date, end_date, start_time, end_time, all_day, color')
+      .eq('company_id', companyId)
+      .order('start_date', { ascending: true }),
+    supabase
+      .from('invoices')
+      .select('id, client_name, amount, status, issued_date, due_date, notes')
+      .eq('company_id', companyId)
+      .order('due_date', { ascending: true })
+      .limit(50),
+    supabase
+      .from('transactions')
+      .select('id, type, amount, category, description, date')
+      .eq('company_id', companyId)
+      .order('date', { ascending: false })
+      .limit(200),
+    supabase
+      .from('budgets')
+      .select('id, category, budgeted_amount, spent_amount, period_start, period_end')
+      .eq('company_id', companyId),
+    supabase
+      .from('announcements')
+      .select('id, title, content, pinned, created_at')
+      .eq('company_id', companyId)
+      .order('pinned', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(20),
+    supabase
+      .from('time_entries')
+      .select('id, user_id, date, hours, description, status')
+      .eq('company_id', companyId)
+      .gte('date', weekStartStr),
+    supabase
+      .from('worker_rates')
+      .select('id, user_id, pay_type, hourly_rate, monthly_salary')
+      .eq('company_id', companyId),
   ])
 
   const allMembers = (teamMembers ?? []).map(m => ({
@@ -55,6 +116,7 @@ export default async function OverviewPage() {
     role: m.role ?? '',
     department: m.department ?? '',
     position: m.position ?? null,
+    created_at: (m.created_at as string | null) ?? null,
   }))
 
   return (
@@ -68,6 +130,14 @@ export default async function OverviewPage() {
         companyId={companyId}
         currentUserId={user.id}
         userName={profile.full_name ?? 'there'}
+        notes={notes ?? []}
+        calendarEvents={calendarEvents ?? []}
+        invoices={invoices ?? []}
+        transactions={transactions ?? []}
+        budgets={budgets ?? []}
+        announcements={announcements ?? []}
+        timeEntries={timeEntries ?? []}
+        workerRates={workerRates ?? []}
       />
     </div>
   )
