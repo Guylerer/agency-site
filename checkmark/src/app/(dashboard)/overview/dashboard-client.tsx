@@ -128,7 +128,7 @@ export function DashboardClient({
   // ── Small widget renderer ────────────────────────────────────────────────────
   // selfContained=false → raw content only (slot-b's outer container provides border/bg)
   // selfContained=true  → self-wrapping with border + bg (for slot-e and slot-f)
-  const renderSmall = (widgetId: string, selfContained = true): React.ReactNode => {
+  const renderSmall = (widgetId: string, selfContained = true, extraCls?: string): React.ReactNode => {
     let inner: React.ReactNode
 
     switch (widgetId) {
@@ -217,7 +217,7 @@ export function DashboardClient({
                 View all <ArrowUpRight className="h-3 w-3" />
               </a>
             </div>
-            <div className="flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto min-h-0">
               {projects.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-center px-4">
                   <Folder className="h-6 w-6 text-faint mb-2" />
@@ -330,7 +330,7 @@ export function DashboardClient({
 
     if (selfContained) {
       return (
-        <div className="rounded-lg border border-line bg-surface overflow-hidden flex flex-col">
+        <div className={cn("rounded-lg border border-line bg-surface overflow-hidden flex flex-col", extraCls)}>
           {inner}
         </div>
       )
@@ -354,7 +354,7 @@ export function DashboardClient({
 
       case 'my-tasks':
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden">
+          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line">
               <h2 className="text-sm font-semibold text-ink">My Tasks</h2>
               <a href="/my-tasks" className="flex items-center gap-1 text-xs text-accent font-medium hover:text-accent-hover transition-colors">
@@ -374,31 +374,33 @@ export function DashboardClient({
                   <span className="text-[11px] font-semibold text-faint uppercase tracking-wider">Due</span>
                   <span className="text-[11px] font-semibold text-faint uppercase tracking-wider">Status</span>
                 </div>
-                {myTasks.map(task => {
-                  const due = fmtDue(task.due_date, task.status)
-                  return (
-                    <button key={task.id} onClick={() => setSelectedTask(task)}
-                      className="relative w-full border-b border-line last:border-b-0 hover:bg-elevated/40 transition-all duration-150 ease-out text-left group overflow-hidden">
-                      {task.priority === 'urgent' && (
-                        <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-danger z-10" />
-                      )}
-                      <div className="grid grid-cols-[1fr_80px_72px_100px] items-center gap-3 w-full px-4 py-2.5 group-hover:scale-[1.02] transition-transform duration-150 ease-out">
-                        <div className="flex items-center gap-2 min-w-0 pl-1">
-                          {task.priority === 'urgent'
-                            ? <AlertTriangle className="h-3 w-3 text-danger flex-shrink-0" />
-                            : <div className="h-1.5 w-1.5 rounded-full border border-line flex-shrink-0" />
-                          }
-                          <span className="text-sm font-medium text-ink truncate">{task.title}</span>
+                <div className="min-h-[320px]">
+                  {myTasks.map(task => {
+                    const due = fmtDue(task.due_date, task.status)
+                    return (
+                      <button key={task.id} onClick={() => setSelectedTask(task)}
+                        className="relative w-full border-b border-line last:border-b-0 hover:bg-elevated/40 transition-all duration-150 ease-out text-left group overflow-hidden">
+                        {task.priority === 'urgent' && (
+                          <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-danger z-10" />
+                        )}
+                        <div className="grid grid-cols-[1fr_80px_72px_100px] items-center gap-3 w-full px-4 py-2.5 group-hover:scale-[1.02] transition-transform duration-150 ease-out">
+                          <div className="flex items-center gap-2 min-w-0 pl-1">
+                            {task.priority === 'urgent'
+                              ? <AlertTriangle className="h-3 w-3 text-danger flex-shrink-0" />
+                              : <div className="h-1.5 w-1.5 rounded-full border border-line flex-shrink-0" />
+                            }
+                            <span className="text-sm font-medium text-ink truncate">{task.title}</span>
+                          </div>
+                          <span className="text-[11px] text-faint capitalize truncate">{task.checklist_type}</span>
+                          <span className={cn('text-xs tabular-nums', due ? due.cls : 'text-faint')}>
+                            {due ? due.label : '—'}
+                          </span>
+                          <StatusBadge status={task.status as TaskStatus} />
                         </div>
-                        <span className="text-[11px] text-faint capitalize truncate">{task.checklist_type}</span>
-                        <span className={cn('text-xs tabular-nums', due ? due.cls : 'text-faint')}>
-                          {due ? due.label : '—'}
-                        </span>
-                        <StatusBadge status={task.status as TaskStatus} />
-                      </div>
-                    </button>
-                  )
-                })}
+                      </button>
+                    )
+                  })}
+                </div>
               </>
             )}
           </div>
@@ -479,14 +481,14 @@ export function DashboardClient({
       </div>
 
       {/* ── Row 3: slot-d (large left) + slot-e/slot-f (stacked right) ── */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+      <div className="flex flex-col gap-4 lg:flex-row lg:h-[448px]">
+        <div className="min-w-0 lg:flex-[2]">
           {renderLarge(slots['slot-d'])}
         </div>
-        {/* slot-e and slot-f are self-contained — they provide their own border/bg */}
-        <div className="flex flex-col gap-4">
+        {/* slot-e and slot-f: right column stretches to My Tasks height in flex-row */}
+        <div className="min-w-0 lg:flex-[1] flex flex-col gap-4">
           {renderSmall(slots['slot-e'])}
-          {renderSmall(slots['slot-f'])}
+          {renderSmall(slots['slot-f'], true, 'flex-1 min-h-0')}
         </div>
       </div>
 

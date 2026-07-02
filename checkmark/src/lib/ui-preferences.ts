@@ -13,7 +13,8 @@ export interface UIPreferences {
   hiddenNavGroups: string[]
   navGroupOrder:   string[]
   hiddenNavItems:  string[]
-  homeSlots:       HomeSlots   // which widget lives in each home page slot
+  navItemOrder:    Record<string, string[]>  // per-group sub-page order
+  homeSlots:       HomeSlots
   density:         'comfortable' | 'compact'
 }
 
@@ -25,6 +26,7 @@ export const DEFAULT_UI_PREFS: UIPreferences = {
   hiddenNavGroups: [],
   navGroupOrder:   [...DEFAULT_NAV_ORDER],
   hiddenNavItems:  [],
+  navItemOrder:    {},
   homeSlots:       { ...DEFAULT_HOME_SLOTS },
   density:         'comfortable',
 }
@@ -58,6 +60,9 @@ export function decodeUIPrefs(raw: unknown): UIPreferences {
     hiddenNavGroups: Array.isArray(r.hiddenNavGroups) ? (r.hiddenNavGroups as string[]) : [],
     navGroupOrder:   Array.isArray(r.navGroupOrder)   ? (r.navGroupOrder   as string[]) : [...DEFAULT_NAV_ORDER],
     hiddenNavItems:  Array.isArray(r.hiddenNavItems)  ? (r.hiddenNavItems  as string[]) : [],
+    navItemOrder:    (r.navItemOrder && typeof r.navItemOrder === 'object' && !Array.isArray(r.navItemOrder))
+      ? r.navItemOrder as Record<string, string[]>
+      : {},
     homeSlots,
     density: r.density === 'compact' ? 'compact' : 'comfortable',
   }

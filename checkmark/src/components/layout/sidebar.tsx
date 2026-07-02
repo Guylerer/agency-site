@@ -115,12 +115,21 @@ function getVisibleGroups(level: number, prefs: UIPreferences): NavGroup[] {
     .map(id => NAV_GROUPS.find(g => g.id === id))
     .filter((g): g is NavGroup => !!g)
     .filter(g => level >= g.minLevel && !prefs.hiddenNavGroups.includes(g.id))
-    .map(g => ({
-      ...g,
-      items: g.items
-        .filter(item => level >= (item.minLevel ?? 1))
-        .filter(item => !(prefs.hiddenNavItems ?? []).includes(item.href)),
-    }))
+    .map(g => {
+      const savedOrder = prefs.navItemOrder?.[g.id]
+      const orderedItems = savedOrder
+        ? [
+            ...savedOrder.map(href => g.items.find(i => i.href === href)).filter(Boolean) as typeof g.items,
+            ...g.items.filter(i => !savedOrder.includes(i.href)),
+          ]
+        : g.items
+      return {
+        ...g,
+        items: orderedItems
+          .filter(item => level >= (item.minLevel ?? 1))
+          .filter(item => !(prefs.hiddenNavItems ?? []).includes(item.href)),
+      }
+    })
     .filter(g => g.items.length > 0)
 }
 

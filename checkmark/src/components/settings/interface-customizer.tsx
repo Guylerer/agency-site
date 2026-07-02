@@ -145,25 +145,80 @@ function Section({ title, description, children }: {
   )
 }
 
-// ─── Sortable nav group row (with expandable sub-pages) ───────────────────────
+// ─── Sortable sub-page row ────────────────────────────────────────────────────
+
+function SortableSubItem({
+  id, label, icon: Icon, isHidden, onToggle,
+}: {
+  id: string; label: string; icon: React.ElementType
+  isHidden: boolean; onToggle: () => void
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn(
+        'flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors duration-100',
+        isDragging ? 'bg-elevated shadow-sm z-50 opacity-90' : 'hover:bg-elevated/40',
+      )}
+    >
+      <button
+        {...attributes}
+        {...listeners}
+        tabIndex={-1}
+        className="flex-shrink-0 cursor-grab active:cursor-grabbing text-faint hover:text-muted transition-colors touch-none p-0.5 rounded"
+      >
+        <GripVertical className="h-3 w-3" />
+      </button>
+      <div className={cn(
+        'flex h-5 w-5 items-center justify-center rounded-md flex-shrink-0 transition-colors',
+        !isHidden ? 'bg-accent/10' : 'bg-elevated',
+      )}>
+        <Icon className={cn('h-3 w-3', !isHidden ? 'text-accent' : 'text-faint')} />
+      </div>
+      <span className={cn('flex-1 text-xs font-medium transition-colors', !isHidden ? 'text-ink' : 'text-muted')}>
+        {label}
+      </span>
+      <Toggle on={!isHidden} onToggle={onToggle} />
+    </div>
+  )
+}
+
+// ─── Sortable nav group row (with expandable + reorderable sub-pages) ─────────
 
 function SortableNavGroupRow({
-  id, hidden, expanded, subHidden,
-  onToggle, onExpand, onToggleSub,
+  id, hidden, expanded, subHidden, subOrder,
+  onToggle, onExpand, onToggleSub, onReorderSub,
 }: {
   id: string
   hidden: boolean
   expanded: boolean
   subHidden: (href: string) => boolean
+  subOrder: string[]
   onToggle: () => void
   onExpand: () => void
   onToggleSub: (href: string) => void
+  onReorderSub: (newOrder: string[]) => void
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
   const meta = NAV_META[id]
   if (!meta) return null
   const Icon = meta.icon
   const visibleCount = meta.items.filter(i => !subHidden(i.href)).length
+
+  const subSensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+
+  const handleSubDragEnd = useCallback((event: DragEndEvent) => {
+    const { active, over } = event
+    if (!over || active.id === over.id) return
+    const oldIdx = subOrder.indexOf(active.id as string)
+    const newIdx = subOrder.indexOf(over.id as string)
+    onReorderSub(arrayMove(subOrder, oldIdx, newIdx))
+  }, [subOrder, onReorderSub])
 
   return (
     <div
@@ -229,29 +284,26 @@ function SortableNavGroupRow({
             transition={{ duration: 0.18, ease: 'easeOut' }}
             className="overflow-hidden"
           >
-            <div className="ml-9 mr-2 pb-2 space-y-0.5">
-              {meta.items.map(item => {
-                const ItemIcon = item.icon
-                const isHidden = subHidden(item.href)
-                return (
-                  <div
-                    key={item.href}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-elevated/40 transition-colors duration-100"
-                  >
-                    <div className={cn(
-                      'flex h-5 w-5 items-center justify-center rounded-md flex-shrink-0 transition-colors',
-                      !isHidden ? 'bg-accent/10' : 'bg-elevated',
-                    )}>
-                      <ItemIcon className={cn('h-3 w-3', !isHidden ? 'text-accent' : 'text-faint')} />
-                    </div>
-                    <span className={cn('flex-1 text-xs font-medium transition-colors', !isHidden ? 'text-ink' : 'text-muted')}>
-                      {item.label}
-                    </span>
-                    <Toggle on={!isHidden} onToggle={() => onToggleSub(item.href)} />
-                  </div>
-                )
-              })}
-            </div>
+            <DndContext sensors={subSensors} collisionDetection={closestCenter} onDragEnd={handleSubDragEnd}>
+              <SortableContext items={subOrder} strategy={verticalListSortingStrategy}>
+                <div className="ml-6 mr-2 pb-2 space-y-0.5">
+                  {subOrder.map(href => {
+                    const item = meta.items.find(i => i.href === href)
+                    if (!item) return null
+                    return (
+                      <SortableSubItem
+                        key={href}
+                        id={href}
+                        label={item.label}
+                        icon={item.icon}
+                        isHidden={subHidden(href)}
+                        onToggle={() => onToggleSub(href)}
+                      />
+                    )
+                  })}
+                </div>
+              </SortableContext>
+            </DndContext>
           </motion.div>
         )}
       </AnimatePresence>
@@ -298,23 +350,55 @@ export function InterfaceCustomizer() {
     setExpandedGroups(prev => ({ ...prev, [id]: !prev[id] }))
   }, [])
 
-  // Slot card (minimap) — shows current widget and opens picker on click
-  const SlotCard = ({ slotId, compact = false }: { slotId: HomeSlotId; compact?: boolean }) => {
+  const getSubOrder = useCallback((groupId: string): string[] => {
+    const allHrefs = NAV_META[groupId]?.items.map(i => i.href) ?? []
+    const saved = prefs.navItemOrder?.[groupId]
+    if (!saved) return allHrefs
+    return [
+      ...saved.filter(h => allHrefs.includes(h)),
+      ...allHrefs.filter(h => !saved.includes(h)),
+    ]
+  }, [prefs.navItemOrder])
+
+  const handleReorderSub = useCallback((groupId: string, newOrder: string[]) => {
+    updatePrefs({ navItemOrder: { ...(prefs.navItemOrder ?? {}), [groupId]: newOrder } })
+  }, [prefs.navItemOrder, updatePrefs])
+
+  // Slot card (minimap) — proportional height mirrors the real home page slot
+  const SlotCard = ({ slotId, className }: { slotId: HomeSlotId; className?: string }) => {
     const currentWidgetId = prefs.homeSlots[slotId]
     const widget = getWidgetDef(currentWidgetId)
     const WIcon = WIDGET_ICONS[currentWidgetId] ?? Brain
+    const isStat = slotId.startsWith('stat-')
     return (
-      <button
+      <motion.button
         onClick={() => setPickingSlot(slotId)}
-        className="w-full text-left rounded-lg border border-line bg-elevated/30 hover:bg-elevated hover:border-accent/30 transition-all duration-150 group overflow-hidden"
+        whileTap={{ scale: 0.96 }}
+        transition={{ duration: 0.1 }}
+        className={cn(
+          'w-full text-left rounded-lg border border-line bg-elevated/30 hover:bg-elevated hover:border-accent/30 transition-colors duration-150 group overflow-hidden flex flex-col',
+          className,
+        )}
       >
-        <div className={cn('flex items-center gap-1.5 px-2', compact ? 'py-1' : 'py-2')}>
-          <WIcon className="h-3 w-3 text-faint group-hover:text-muted flex-shrink-0 transition-colors" />
-          <span className="text-[11px] font-medium text-muted group-hover:text-ink truncate transition-colors leading-tight">
+        {/* Mini header — icon + label */}
+        <div className={cn(
+          'flex items-center gap-1.5 px-2 py-1.5 flex-shrink-0',
+          !isStat && 'border-b border-line/50',
+        )}>
+          <WIcon className="h-2.5 w-2.5 text-faint group-hover:text-accent/70 flex-shrink-0 transition-colors" />
+          <span className="text-[10px] font-medium text-muted group-hover:text-ink truncate transition-colors leading-none">
             {widget?.label ?? currentWidgetId}
           </span>
         </div>
-      </button>
+        {/* Mini content lines — gives a sense of real content */}
+        {!isStat && (
+          <div className="flex-1 p-1.5 flex flex-col gap-1 justify-start">
+            <div className="h-[3px] rounded-full bg-line/60 w-4/5" />
+            <div className="h-[3px] rounded-full bg-line/40 w-3/5" />
+            <div className="h-[3px] rounded-full bg-line/30 w-2/3" />
+          </div>
+        )}
+      </motion.button>
     )
   }
 
@@ -336,9 +420,11 @@ export function InterfaceCustomizer() {
                   hidden={prefs.hiddenNavGroups.includes(id)}
                   expanded={!!expandedGroups[id]}
                   subHidden={href => prefs.hiddenNavItems.includes(href)}
+                  subOrder={getSubOrder(id)}
                   onToggle={() => toggleNav(id)}
                   onExpand={() => toggleExpand(id)}
                   onToggleSub={toggleNavItem}
+                  onReorderSub={newOrder => handleReorderSub(id, newOrder)}
                 />
               ))}
             </div>
@@ -353,9 +439,16 @@ export function InterfaceCustomizer() {
         title="Home Page"
         description={pickingSlot ? undefined : 'Tap any slot to choose what it shows.'}
       >
+        <AnimatePresence mode="wait" initial={false}>
         {pickingSlot !== null ? (
           // ── Widget picker ──
-          <div>
+          <motion.div
+            key="picker"
+            initial={{ opacity: 0, x: 14 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 14 }}
+            transition={{ duration: 0.18, ease: [0.25, 0.1, 0.25, 1] }}
+          >
             <button
               onClick={() => setPickingSlot(null)}
               className="flex items-center gap-1.5 text-xs text-faint hover:text-muted mb-4 transition-colors"
@@ -373,8 +466,9 @@ export function InterfaceCustomizer() {
                 const WIcon = WIDGET_ICONS[widget.id] ?? Brain
                 const isCurrent = prefs.homeSlots[pickingSlot] === widget.id
                 return (
-                  <button
+                  <motion.button
                     key={widget.id}
+                    whileTap={{ scale: 0.98 }}
                     onClick={() => {
                       updatePrefs({ homeSlots: { ...prefs.homeSlots, [pickingSlot]: widget.id } })
                       setPickingSlot(null)
@@ -401,43 +495,51 @@ export function InterfaceCustomizer() {
                     {isCurrent && (
                       <div className="h-2 w-2 rounded-full bg-accent flex-shrink-0" />
                     )}
-                  </button>
+                  </motion.button>
                 )
               })}
             </div>
-          </div>
+          </motion.div>
         ) : (
-          // ── Slot minimap — mirrors the real home page layout ──
-          <div className="space-y-1.5">
+          // ── Slot minimap — proportions mirror the real home page layout ──
+          <motion.div
+            key="minimap"
+            initial={{ opacity: 0, x: -14 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -14 }}
+            transition={{ duration: 0.18, ease: [0.25, 0.1, 0.25, 1] }}
+            className="space-y-1.5"
+          >
 
-            {/* Row 1: large left + small right */}
+            {/* Row 1: AI Agent (2/3) + Need Approval (1/3) — medium height */}
             <div className="grid grid-cols-3 gap-1.5">
               <div className="col-span-2">
-                <SlotCard slotId="slot-a" />
+                <SlotCard slotId="slot-a" className="h-14" />
               </div>
-              <SlotCard slotId="slot-b" />
+              <SlotCard slotId="slot-b" className="h-14" />
             </div>
 
-            {/* Stats row */}
+            {/* Stats row: 3 compact tiles */}
             <div className="grid grid-cols-3 gap-1.5">
-              <SlotCard slotId="stat-1" compact />
-              <SlotCard slotId="stat-2" compact />
-              <SlotCard slotId="stat-3" compact />
+              <SlotCard slotId="stat-1" className="h-8" />
+              <SlotCard slotId="stat-2" className="h-8" />
+              <SlotCard slotId="stat-3" className="h-8" />
             </div>
 
-            {/* Row 3: large left + stacked small right */}
+            {/* Row 3: My Tasks (2/3, tall) + ABY / Projects stacked (1/3) */}
             <div className="grid grid-cols-3 gap-1.5">
               <div className="col-span-2">
-                <SlotCard slotId="slot-d" />
+                <SlotCard slotId="slot-d" className="h-24" />
               </div>
-              <div className="flex flex-col gap-1.5">
-                <SlotCard slotId="slot-e" />
-                <SlotCard slotId="slot-f" />
+              <div className="h-24 flex flex-col gap-1.5">
+                <SlotCard slotId="slot-e" className="h-10 flex-shrink-0" />
+                <SlotCard slotId="slot-f" className="flex-1" />
               </div>
             </div>
 
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </Section>
 
       <div className="h-px bg-line" />
