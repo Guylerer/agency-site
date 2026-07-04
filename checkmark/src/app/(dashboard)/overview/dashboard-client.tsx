@@ -16,7 +16,7 @@ import {
   Receipt, TrendingUp, Target, ArrowLeftRight,
   BarChart2, BarChart3, Columns, Megaphone, PlusCircle, AtSign,
   Timer, PieChart, Wallet, Gift, CalendarCheck, Files,
-  LineChart, BookOpen, DollarSign, Building2, Bookmark,
+  LineChart, BookOpen, DollarSign, Building2, Bookmark, RefreshCw,
 } from 'lucide-react'
 import type { TaskItem } from '@/app/actions/tasks'
 import { createTask } from '@/app/actions/tasks'
@@ -58,8 +58,13 @@ interface Note {
 }
 interface CalendarEvent {
   id: string; user_id: string; title: string; description?: string | null
-  start_date: string; end_date?: string | null; start_time?: string | null
+  date: string; start_time?: string | null
   end_time?: string | null; all_day: boolean; color: string
+}
+interface RepeatableTask {
+  id: string; title: string; status: number; checklist_type: string
+  due_date?: string | null; created_at?: string | null
+  assignee_id: string; priority?: string | null
 }
 interface Invoice {
   id: string; client_name: string; amount: number
@@ -96,6 +101,7 @@ interface DashboardClientProps {
   userName: string
   notes: Note[]
   calendarEvents: CalendarEvent[]
+  repeatableTasks: RepeatableTask[]
   invoices: Invoice[]
   transactions: Transaction[]
   budgets: Budget[]
@@ -275,7 +281,7 @@ function ActiveTimerWidget() {
         </a>
       </div>
       <div className="flex-1 flex flex-col items-center justify-center px-4 gap-3">
-        <div className={cn('text-3xl font-bold tabular-nums transition-colors', active ? 'text-ink' : 'text-faint')}>
+        <div className={cn('text-4xl font-bold tabular-nums transition-all duration-300', active ? 'text-gradient-emerald' : 'text-faint')}>
           {fmtElapsed(elapsed)}
         </div>
         {active ? (
@@ -306,8 +312,48 @@ function ActiveTimerWidget() {
   )
 }
 
+// ── Recurring task helper ─────────────────────────────────────────────────────
+function getRecurringDaysInMonth(task: RepeatableTask, year: number, month: number): number[] {
+  const raw = task.due_date ?? task.created_at
+  if (!raw) return []
+  const [sy, sm, sd] = raw.split('T')[0].split('-').map(Number)
+  const start = new Date(sy, sm - 1, sd)
+  const firstOfMonth = new Date(year, month, 1)
+  const lastOfMonth  = new Date(year, month + 1, 0)
+  if (start > lastOfMonth) return []
+  const types = ['daily', 'weekly', 'monthly', 'quarterly']
+  if (!types.includes(task.checklist_type)) {
+    if (start.getFullYear() === year && start.getMonth() === month) return [start.getDate()]
+    return []
+  }
+  const advance = (d: Date) => {
+    switch (task.checklist_type) {
+      case 'daily':     d.setDate(d.getDate() + 1);   break
+      case 'weekly':    d.setDate(d.getDate() + 7);   break
+      case 'monthly':   d.setMonth(d.getMonth() + 1); break
+      case 'quarterly': d.setMonth(d.getMonth() + 3); break
+    }
+  }
+  const cur = new Date(start)
+  while (cur < firstOfMonth) advance(cur)
+  const days: number[] = []
+  while (cur <= lastOfMonth) {
+    days.push(cur.getDate())
+    advance(cur)
+  }
+  return days
+}
+
 // ── Calendar sub-component (needs its own state for month navigation) ────────
-function CalendarWidget({ events }: { events: CalendarEvent[] }) {
+function CalendarWidget({
+  events, tasks, repeatableTasks, onTaskClick, mounted,
+}: {
+  events: CalendarEvent[]
+  tasks: Task[]
+  repeatableTasks: RepeatableTask[]
+  onTaskClick: (t: Task) => void
+  mounted: boolean
+}) {
   const [month, setMonth] = useState(() => new Date())
   const [selectedDay, setSelectedDay] = useState<number | null>(null)
   const year = month.getFullYear()
@@ -317,22 +363,34 @@ function CalendarWidget({ events }: { events: CalendarEvent[] }) {
   const todayDate = useMemo(() => { const d = new Date(); d.setHours(0,0,0,0); return d }, [])
   const isCurrentMonth = mon === todayDate.getMonth() && year === todayDate.getFullYear()
 
-  const eventsByDay = useMemo(() => {
-    const map: Record<number, CalendarEvent[]> = {}
+  const dayMap = useMemo(() => {
+    const map: Record<number, { events: CalendarEvent[]; tasks: Task[]; recurring: RepeatableTask[] }> = {}
+    const ensure = (d: number) => { if (!map[d]) map[d] = { events: [], tasks: [], recurring: [] } }
     events.forEach(e => {
-      const d = new Date(e.start_date + 'T00:00:00')
-      if (d.getFullYear() === year && d.getMonth() === mon) {
-        const day = d.getDate(); if (!map[day]) map[day] = []; map[day].push(e)
-      }
+      const d = new Date(e.date + 'T00:00:00')
+      if (d.getFullYear() === year && d.getMonth() === mon) { ensure(d.getDate()); map[d.getDate()].events.push(e) }
+    })
+    tasks.forEach(t => {
+      if (!t.due_date) return
+      const d = new Date(t.due_date + 'T00:00:00')
+      if (d.getFullYear() === year && d.getMonth() === mon) { ensure(d.getDate()); map[d.getDate()].tasks.push(t) }
+    })
+    repeatableTasks.forEach(rt => {
+      getRecurringDaysInMonth(rt, year, mon).forEach(day => { ensure(day); map[day].recurring.push(rt) })
     })
     return map
-  }, [events, year, mon])
+  }, [events, tasks, repeatableTasks, year, mon])
 
-  const selectedEvents = selectedDay ? (eventsByDay[selectedDay] ?? []) : []
   const monthName = month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  const sel = selectedDay ? (dayMap[selectedDay] ?? { events: [], tasks: [], recurring: [] }) : null
+  const totalSel = sel ? sel.events.length + sel.tasks.length + sel.recurring.length : 0
+  const selLabel = selectedDay
+    ? new Date(year, mon, selectedDay).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+    : ''
 
   return (
-    <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+    <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
+      {/* Header */}
       <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
         <div className="flex items-center gap-2">
           <CalendarDays className="h-3.5 w-3.5 text-faint" />
@@ -356,20 +414,23 @@ function CalendarWidget({ events }: { events: CalendarEvent[] }) {
           </a>
         </div>
       </div>
+      {/* Day-of-week headers */}
       <div className="grid grid-cols-7 border-b border-line flex-shrink-0">
         {['Su','Mo','Tu','We','Th','Fr','Sa'].map(d => (
           <div key={d} className="text-center text-[10px] font-semibold text-faint py-1.5">{d}</div>
         ))}
       </div>
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <div className="flex-1 grid grid-cols-7 auto-rows-fr overflow-hidden">
+      {/* Days grid */}
+      <div className="flex-1 overflow-hidden">
+        <div className="grid grid-cols-7 auto-rows-fr h-full">
           {Array.from({ length: firstDay }).map((_, i) => (
             <div key={`e${i}`} className="border-b border-r border-line/30" />
           ))}
           {Array.from({ length: daysInMonth }).map((_, i) => {
             const day = i + 1
             const isToday = isCurrentMonth && day === todayDate.getDate()
-            const dayEvts = eventsByDay[day] ?? []
+            const data = dayMap[day]
+            const total = data ? data.events.length + data.tasks.length + data.recurring.length : 0
             const isSel = selectedDay === day
             return (
               <button key={day} onClick={() => setSelectedDay(isSel ? null : day)}
@@ -378,39 +439,104 @@ function CalendarWidget({ events }: { events: CalendarEvent[] }) {
                   isToday ? 'bg-accent text-white font-bold' : isSel ? 'text-accent' : 'text-muted')}>
                   {day}
                 </span>
-                {dayEvts.length > 0 && (
+                {total > 0 && (
                   <div className="flex gap-0.5 mt-0.5 flex-wrap justify-center">
-                    {dayEvts.slice(0, 3).map((e, ei) => (
-                      <div key={ei} className={cn('h-1 w-1 rounded-full', EVENT_COLORS[e.color] ?? 'bg-accent')} />
+                    {data!.events.slice(0, 2).map((e, ei) => (
+                      <div key={`ev${ei}`} className={cn('h-1 w-1 rounded-full', EVENT_COLORS[e.color] ?? 'bg-accent')} />
                     ))}
+                    {data!.tasks.slice(0, 1).map((_, ti) => (
+                      <div key={`tk${ti}`} className="h-1 w-1 rounded-full bg-amber-400" />
+                    ))}
+                    {data!.recurring.length > 0 && (
+                      <div className="h-1 w-1 rounded-full bg-emerald-400" />
+                    )}
                   </div>
                 )}
               </button>
             )
           })}
         </div>
-        {selectedDay !== null && (
-          <div className="flex-shrink-0 border-t border-line max-h-24 overflow-y-auto bg-elevated/30">
-            {selectedEvents.length === 0
-              ? <p className="text-xs text-faint text-center py-2">No events this day</p>
-              : selectedEvents.map(e => (
-                <div key={e.id} className="flex items-center gap-2 px-3 py-1.5 border-b border-line/40 last:border-0">
-                  <div className={cn('h-1.5 w-1.5 rounded-full flex-shrink-0', EVENT_COLORS[e.color] ?? 'bg-accent')} />
-                  <span className="text-xs font-medium text-ink flex-1 truncate">{e.title}</span>
-                  {e.start_time && <span className="text-[11px] text-faint">{fmtTime(e.start_time)}</span>}
-                </div>
-              ))
-            }
-          </div>
-        )}
       </div>
+
+      {/* Floating day detail modal */}
+      {selectedDay !== null && sel && mounted && createPortal(
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedDay(null)} />
+          <div className="relative w-full max-w-sm bg-surface border border-line rounded-2xl shadow-2xl overflow-hidden"
+            style={{ animation: 'slide-up-fade 0.2s ease-out' }}>
+            {/* Modal header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-line">
+              <div>
+                <p className="text-sm font-semibold text-ink">{selLabel}</p>
+                <p className="text-[11px] text-faint mt-0.5">{totalSel} {totalSel === 1 ? 'item' : 'items'}</p>
+              </div>
+              <button onClick={() => setSelectedDay(null)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-faint hover:text-ink hover:bg-elevated transition-colors">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {/* Items */}
+            <div className="max-h-72 overflow-y-auto divide-y divide-line/60">
+              {totalSel === 0 && (
+                <div className="flex flex-col items-center justify-center py-8 gap-2">
+                  <CalendarDays className="h-8 w-8 text-faint/40" />
+                  <p className="text-sm text-faint">Nothing scheduled</p>
+                </div>
+              )}
+              {sel.events.map(e => (
+                <div key={e.id} className="flex items-start gap-3 px-4 py-3">
+                  <div className={cn('h-2 w-2 rounded-full flex-shrink-0 mt-1.5', EVENT_COLORS[e.color] ?? 'bg-accent')} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-ink truncate">{e.title}</p>
+                    {e.description && <p className="text-xs text-muted mt-0.5 line-clamp-2">{e.description}</p>}
+                    {e.start_time && (
+                      <p className="text-[11px] text-faint mt-0.5">
+                        {fmtTime(e.start_time)}{e.end_time ? ` – ${fmtTime(e.end_time)}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <span className="text-[10px] bg-elevated text-faint rounded px-1.5 py-0.5 flex-shrink-0">Event</span>
+                </div>
+              ))}
+              {sel.tasks.map(t => (
+                <button key={t.id} onClick={() => { onTaskClick(t); setSelectedDay(null) }}
+                  className="w-full flex items-center gap-3 px-4 py-3 hover:bg-elevated/40 transition-colors text-left">
+                  <CheckCircle2 className="h-4 w-4 text-amber-400 flex-shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-ink truncate">{t.title}</p>
+                    <p className="text-[11px] text-faint mt-0.5">Due today · {t.checklist_type}</p>
+                  </div>
+                  <StatusBadge status={t.status as 1|2|3} />
+                </button>
+              ))}
+              {sel.recurring.map(rt => (
+                <div key={rt.id} className="flex items-center gap-3 px-4 py-3">
+                  <RefreshCw className="h-3.5 w-3.5 text-emerald-400 flex-shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-ink truncate">{rt.title}</p>
+                    <p className="text-[11px] text-faint mt-0.5 capitalize">{rt.checklist_type} · recurring</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {/* Footer */}
+            <div className="px-4 py-3 border-t border-line">
+              <a href="/calendar"
+                className="flex items-center justify-center gap-1.5 w-full py-2 rounded-lg text-xs font-medium text-accent hover:bg-accent/10 transition-colors">
+                Open full calendar <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   )
 }
 
 export function DashboardClient({
   tasks: initialTasks, teamMembers, positions, projects, companyId, currentUserId,
-  notes, calendarEvents, invoices, transactions, budgets, announcements, timeEntries, workerRates,
+  notes, calendarEvents, repeatableTasks, invoices, transactions, budgets, announcements, timeEntries, workerRates,
 }: DashboardClientProps) {
   const router = useRouter()
   const { prefs } = useUIPreferences()
@@ -445,7 +571,7 @@ export function DashboardClient({
     const weekEndDate = new Date(today); weekEndDate.setDate(today.getDate() + (6 - today.getDay()))
     const weekEndStr = weekEndDate.toISOString().split('T')[0]
 
-    // Time entries
+    // Time entries — fetched from week start server-side, all entries are this week
     const myEntries = timeEntries.filter(e => e.user_id === currentUserId)
     const _myHoursWeek = myEntries.reduce((s, e) => s + (e.hours ?? 0), 0)
     const _myHoursToday = myEntries.filter(e => e.date === _todayStr).reduce((s, e) => s + (e.hours ?? 0), 0)
@@ -461,12 +587,23 @@ export function DashboardClient({
     const _paidThisMonth   = invoices.filter(i => i.status === 'paid' && (i.due_date ?? '') >= monthStartStr).length
     const _totalBudgeted   = budgets.reduce((s, b) => s + b.budgeted_amount, 0)
     const _totalSpent      = budgets.reduce((s, b) => s + b.spent_amount, 0)
-    const _payroll         = workerRates.reduce((s, r) => s + (r.pay_type === 'salary' ? r.monthly_salary : r.hourly_rate * 160), 0)
+    const rateById = new Map(workerRates.map(r => [r.user_id, r]))
+    const _payroll = +timeEntries
+      .filter(e => e.status !== 'rejected')
+      .reduce((s, e) => {
+        const rate = rateById.get(e.user_id)
+        if (!rate) return s
+        if (rate.pay_type === 'salary') {
+          return s + (rate.monthly_salary / 30) * ((e.hours ?? 0) / 8)
+        }
+        return s + (e.hours ?? 0) * rate.hourly_rate
+      }, 0)
+      .toFixed(2)
 
     // Calendar
-    const _upcoming = calendarEvents.filter(e => e.start_date >= _todayStr).slice(0, 10)
-    const _todayEvts = calendarEvents.filter(e => e.start_date === _todayStr || (e.start_date <= _todayStr && (e.end_date ?? _todayStr) >= _todayStr))
-    const _weekEvtCount = calendarEvents.filter(e => e.start_date >= _todayStr && e.start_date <= weekEndStr).length
+    const _upcoming = calendarEvents.filter(e => e.date >= _todayStr).slice(0, 10)
+    const _todayEvts = calendarEvents.filter(e => e.date === _todayStr)
+    const _weekEvtCount = calendarEvents.filter(e => e.date >= _todayStr && e.date <= weekEndStr).length
 
     // Notes
     const _pinned = notes.filter(n => n.pinned)
@@ -524,7 +661,7 @@ export function DashboardClient({
                 </div>
               ) : approvals.map(task => (
                 <button key={task.id} onClick={() => setSelectedTask(task)}
-                  className="w-full border-b border-line last:border-b-0 hover:bg-elevated/40 transition-all duration-150 ease-out text-left group overflow-hidden">
+                  className="w-full border-b border-line last:border-b-0 hover:bg-elevated/60 transition-all duration-150 ease-out text-left group overflow-hidden">
                   <div className="flex items-center gap-3 px-4 py-3 group-hover:scale-[1.02] transition-transform duration-150 ease-out">
                     <div className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-500/10 text-amber-400 text-[9px] font-bold flex-shrink-0">
                       {getInitials(getName(task.assignee_id))}
@@ -627,9 +764,9 @@ export function DashboardClient({
                 const name = getName(task.assignee_id)
                 return (
                   <button key={task.id} onClick={() => setSelectedTask(task)}
-                    className="w-full border-b border-line last:border-b-0 hover:bg-elevated/40 transition-all duration-150 ease-out text-left group overflow-hidden">
+                    className="w-full border-b border-line last:border-b-0 hover:bg-elevated/60 transition-all duration-150 ease-out text-left group overflow-hidden">
                     <div className="flex items-center gap-3 px-4 py-3 group-hover:scale-[1.02] transition-transform duration-150 ease-out">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0">
+                      <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0 ring-1 ring-white/[0.07]">
                         {getInitials(name)}
                       </div>
                       <div className="flex-1 min-w-0">
@@ -672,7 +809,7 @@ export function DashboardClient({
                 const due = fmtDue(task.due_date, task.status)
                 return (
                   <button key={task.id} onClick={() => setSelectedTask(task)}
-                    className="w-full border-b border-line last:border-b-0 hover:bg-elevated/40 transition-all duration-150 ease-out text-left group overflow-hidden">
+                    className="w-full border-b border-line last:border-b-0 hover:bg-elevated/60 transition-all duration-150 ease-out text-left group overflow-hidden">
                     <div className="flex items-center gap-3 px-4 py-3 group-hover:scale-[1.02] transition-transform duration-150 ease-out">
                       <div className="flex h-7 w-7 items-center justify-center rounded-full bg-danger/10 text-danger text-[9px] font-bold flex-shrink-0">
                         {getInitials(getName(task.assignee_id))}
@@ -707,7 +844,7 @@ export function DashboardClient({
                 </div>
               ) : teamMembers.map(member => (
                 <div key={member.id} className="flex items-center gap-3 px-4 py-2.5 border-b border-line last:border-b-0">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0 ring-1 ring-white/[0.07]">
                     {getInitials(member.full_name)}
                   </div>
                   <div className="flex-1 min-w-0">
@@ -736,11 +873,11 @@ export function DashboardClient({
             <div className="flex-1 flex flex-col justify-center gap-2 px-4">
               <div className="flex items-center justify-between py-2 border-b border-line">
                 <span className="text-xs text-muted">This week</span>
-                <span className="text-sm font-bold text-ink tabular-nums">{myHoursWeek.toFixed(1)}h</span>
+                <span className="text-base font-bold text-gradient-accent tabular-nums">{myHoursWeek.toFixed(1)}h</span>
               </div>
               <div className="flex items-center justify-between py-2">
                 <span className="text-xs text-muted">Today</span>
-                <span className="text-sm font-bold text-ink tabular-nums">{myHoursToday.toFixed(1)}h</span>
+                <span className="text-base font-bold text-ink tabular-nums">{myHoursToday.toFixed(1)}h</span>
               </div>
               {myHoursWeek === 0 && (
                 <p className="text-[11px] text-faint text-center mt-1">Log hours on the Salary page</p>
@@ -773,7 +910,7 @@ export function DashboardClient({
                   <div className={cn('h-2 w-2 rounded-full flex-shrink-0', EVENT_COLORS[e.color] ?? 'bg-accent')} />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-ink truncate">{e.title}</p>
-                    <p className="text-[11px] text-faint">{fmtDate(e.start_date)}{e.start_time ? ` · ${fmtTime(e.start_time)}` : ''}</p>
+                    <p className="text-[11px] text-faint">{fmtDate(e.date)}{e.start_time ? ` · ${fmtTime(e.start_time)}` : ''}</p>
                   </div>
                 </div>
               ))}
@@ -919,8 +1056,8 @@ export function DashboardClient({
                 const mgr = teamMembers.find(m => m.id === t.manager_id)
                 return (
                   <button key={t.id} onClick={() => setSelectedTask(t)}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 border-b border-line last:border-0 hover:bg-elevated/40 transition-colors text-left">
-                    <div className="flex h-6 w-6 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0">
+                    className="w-full flex items-center gap-3 px-4 py-2.5 border-b border-line last:border-0 hover:bg-elevated/60 transition-colors text-left">
+                    <div className="flex h-6 w-6 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0 ring-1 ring-white/[0.07]">
                       {getInitials(mgr?.full_name ?? '?')}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -970,8 +1107,8 @@ export function DashboardClient({
                       <span className="text-muted truncate max-w-[60%]">{b.category}</span>
                       <span className="text-faint tabular-nums">{pct}%</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-elevated overflow-hidden">
-                      <div className={cn('h-full rounded-full', barCls)} style={{ width: `${pct}%` }} />
+                    <div className="h-2 rounded-full bg-elevated/60 overflow-hidden">
+                      <div className={cn('h-full rounded-full transition-all duration-500', barCls)} style={{ width: `${pct}%` }} />
                     </div>
                   </div>
                 )
@@ -995,12 +1132,12 @@ export function DashboardClient({
             </div>
             <div className="flex-1 flex flex-col justify-center px-4 gap-3">
               <div>
-                <p className="text-2xl font-bold text-emerald-400 tabular-nums">{fmtCurrency(monthlyIncome)}</p>
+                <p className="text-3xl font-bold text-gradient-emerald tabular-nums">{fmtCurrency(monthlyIncome)}</p>
                 <p className="text-[11px] text-faint mt-0.5">Income this month</p>
               </div>
               <div className="h-px bg-line" />
               <div>
-                <p className="text-lg font-bold text-red-400 tabular-nums">{fmtCurrency(monthlyExpenses)}</p>
+                <p className="text-xl font-bold text-gradient-red tabular-nums">{fmtCurrency(monthlyExpenses)}</p>
                 <p className="text-[11px] text-faint mt-0.5">Expenses this month</p>
               </div>
             </div>
@@ -1164,7 +1301,7 @@ export function DashboardClient({
                 </div>
               ) : teamHours.slice(0, 6).map(member => (
                 <div key={member.id} className="flex items-center gap-3 px-4 py-2.5 border-b border-line last:border-b-0">
-                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0">
+                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0 ring-1 ring-white/[0.07]">
                     {getInitials(member.full_name)}
                   </div>
                   <span className="text-xs text-ink truncate flex-1">{member.full_name}</span>
@@ -1190,12 +1327,12 @@ export function DashboardClient({
             </div>
             <div className="flex-1 grid grid-cols-3 divide-x divide-line">
               {[
-                { label: 'Open', val: open, cls: 'text-blue-400' },
-                { label: 'Done', val: done, cls: 'text-emerald-400' },
-                { label: 'Late', val: late, cls: 'text-danger' },
+                { label: 'Open', val: open, cls: 'text-gradient-blue' },
+                { label: 'Done', val: done, cls: 'text-gradient-emerald' },
+                { label: 'Late', val: late, cls: 'text-gradient-red' },
               ].map(s => (
                 <div key={s.label} className="flex flex-col items-center justify-center gap-0.5 py-2">
-                  <span className={cn('text-lg font-bold tabular-nums', s.cls)}>{s.val}</span>
+                  <span className={cn('text-xl font-bold tabular-nums', s.cls)}>{s.val}</span>
                   <span className="text-[10px] text-faint">{s.label}</span>
                 </div>
               ))}
@@ -1287,7 +1424,7 @@ export function DashboardClient({
                 return (
                   <a key={link.href} href={link.href}
                     className="flex items-center gap-3 px-4 py-3 border-b border-line last:border-b-0 hover:bg-elevated/40 transition-colors">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-elevated flex-shrink-0">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-elevated/80 ring-1 ring-white/[0.05] flex-shrink-0">
                       <Icon className="h-3.5 w-3.5 text-faint" />
                     </div>
                     <span className="text-sm text-ink">{link.label}</span>
@@ -1420,7 +1557,7 @@ export function DashboardClient({
                 return (
                   <a key={link.href} href={link.href}
                     className="flex items-center gap-3 px-4 py-3 border-b border-line last:border-b-0 hover:bg-elevated/40 transition-colors">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-elevated flex-shrink-0">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-elevated/80 ring-1 ring-white/[0.05] flex-shrink-0">
                       <Icon className="h-3.5 w-3.5 text-faint" />
                     </div>
                     <span className="text-sm text-ink">{link.label}</span>
@@ -1443,7 +1580,7 @@ export function DashboardClient({
 
     if (selfContained) {
       return (
-        <div className={cn("rounded-lg border border-line bg-surface overflow-hidden flex flex-col", extraCls)}>
+        <div className={cn("rounded-xl border border-line bg-surface overflow-hidden flex flex-col", extraCls)}>
           {inner}
         </div>
       )
@@ -1467,7 +1604,7 @@ export function DashboardClient({
 
       case 'my-tasks':
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line">
               <h2 className="text-sm font-semibold text-ink">My Tasks</h2>
               <a href="/my-tasks" className="flex items-center gap-1 text-xs text-accent font-medium hover:text-accent-hover transition-colors">
@@ -1524,7 +1661,7 @@ export function DashboardClient({
           .sort((a, b) => new Date(b.updated_at ?? 0).getTime() - new Date(a.updated_at ?? 0).getTime())
           .slice(0, 8)
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line">
               <h2 className="text-sm font-semibold text-ink">All Tasks</h2>
               <a href="/tasks" className="flex items-center gap-1 text-xs text-accent font-medium hover:text-accent-hover transition-colors">
@@ -1584,7 +1721,7 @@ export function DashboardClient({
           return acc
         }, {})
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Users2 className="h-3.5 w-3.5 text-faint" />
@@ -1613,7 +1750,7 @@ export function DashboardClient({
                       <div key={member.id}
                         className="grid grid-cols-[1fr_120px_80px] items-center gap-3 px-4 py-2.5 border-b border-line last:border-b-0 hover:bg-elevated/40 transition-colors">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0">
+                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0 ring-1 ring-white/[0.07]">
                             {getInitials(member.full_name)}
                           </div>
                           <span className="text-sm font-medium text-ink truncate">{member.full_name}</span>
@@ -1646,7 +1783,7 @@ export function DashboardClient({
           { label: 'Reports',      href: '/finance/reports',       icon: FileText,       desc: 'Financial reports'    },
         ]
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <TrendingUp className="h-3.5 w-3.5 text-faint" />
@@ -1662,8 +1799,8 @@ export function DashboardClient({
                   const Icon = link.icon
                   return (
                     <a key={link.href} href={link.href}
-                      className="flex items-center gap-3 p-3 rounded-xl border border-line hover:border-accent/30 hover:bg-elevated/60 transition-all group">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-elevated flex-shrink-0 group-hover:bg-accent/10 transition-colors">
+                      className="flex items-center gap-3 p-3 rounded-xl border border-line/70 bg-elevated/20 hover:border-accent/40 hover:bg-elevated/80 transition-all duration-200 group shadow-[0_1px_4px_rgba(0,0,0,0.25)]">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-elevated/80 ring-1 ring-white/[0.06] flex-shrink-0 group-hover:bg-accent/10 transition-colors">
                         <Icon className="h-4 w-4 text-faint group-hover:text-accent transition-colors" />
                       </div>
                       <div className="min-w-0">
@@ -1692,7 +1829,7 @@ export function DashboardClient({
         const totalActive = tasks.filter(t => t.status === 2).length
         const totalOpen = tasks.filter(t => t.status === 3).length
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <BarChart2 className="h-3.5 w-3.5 text-faint" />
@@ -1704,16 +1841,16 @@ export function DashboardClient({
             </div>
             <div className="flex-1 p-4 flex flex-col gap-4">
               <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-lg bg-elevated p-3 text-center">
-                  <p className="text-2xl font-bold text-emerald-400 tabular-nums">{totalDone}</p>
+                <div className="rounded-xl bg-elevated/70 border border-line/60 p-3 text-center">
+                  <p className="text-3xl font-bold text-gradient-emerald tabular-nums">{totalDone}</p>
                   <p className="text-[10px] text-faint mt-0.5">Done</p>
                 </div>
-                <div className="rounded-lg bg-elevated p-3 text-center">
-                  <p className="text-2xl font-bold text-amber-400 tabular-nums">{totalActive}</p>
+                <div className="rounded-xl bg-elevated/70 border border-line/60 p-3 text-center">
+                  <p className="text-3xl font-bold text-gradient-amber tabular-nums">{totalActive}</p>
                   <p className="text-[10px] text-faint mt-0.5">Active</p>
                 </div>
-                <div className="rounded-lg bg-elevated p-3 text-center">
-                  <p className="text-2xl font-bold text-muted tabular-nums">{totalOpen}</p>
+                <div className="rounded-xl bg-elevated/70 border border-line/60 p-3 text-center">
+                  <p className="text-3xl font-bold text-gradient-blue tabular-nums">{totalOpen}</p>
                   <p className="text-[10px] text-faint mt-0.5">Open</p>
                 </div>
               </div>
@@ -1724,7 +1861,7 @@ export function DashboardClient({
                     <div key={i} className="flex-1 flex flex-col items-center gap-1">
                       <div className="w-full flex items-end justify-center" style={{ height: 100 }}>
                         <div
-                          className={cn('w-full rounded-t transition-all', i === 6 ? 'bg-accent/60' : 'bg-accent/25')}
+                          className={cn('w-full rounded-t transition-all', i === 6 ? 'bg-gradient-to-t from-accent to-accent/50' : 'bg-gradient-to-t from-accent/45 to-accent/15')}
                           style={{ height: `${(d.done / maxDone) * 100}%`, minHeight: d.done > 0 ? 4 : 0 }}
                         />
                       </div>
@@ -1750,7 +1887,7 @@ export function DashboardClient({
           { key: 'done',   label: 'Done',         tasks: col3, cls: 'text-emerald-400', dotCls: 'bg-emerald-400' },
         ]
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Columns className="h-3.5 w-3.5 text-faint" />
@@ -1775,7 +1912,7 @@ export function DashboardClient({
                       </div>
                     ) : col.tasks.map(t => (
                       <button key={t.id} onClick={() => setSelectedTask(t)}
-                        className="w-full text-left rounded-md bg-elevated hover:bg-elevated/60 px-2.5 py-2 transition-colors">
+                        className="w-full text-left rounded-xl bg-elevated/80 border border-line/50 hover:border-line hover:bg-elevated px-2.5 py-2.5 transition-all duration-150 shadow-[0_1px_3px_rgba(0,0,0,0.3)]">
                         <p className="text-xs font-medium text-ink leading-snug line-clamp-2">{t.title}</p>
                         {t.priority && (
                           <span className={cn('text-[10px] mt-1 inline-block font-medium',
@@ -1799,7 +1936,7 @@ export function DashboardClient({
           .sort((a, b) => new Date(b.updated_at!).getTime() - new Date(a.updated_at!).getTime())
           .slice(0, 10)
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Activity className="h-3.5 w-3.5 text-faint" />
@@ -1818,7 +1955,7 @@ export function DashboardClient({
                   <button key={task.id} onClick={() => setSelectedTask(task)}
                     className="w-full border-b border-line last:border-b-0 hover:bg-elevated/40 transition-colors text-left">
                     <div className="flex items-center gap-3 px-4 py-3">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0">
+                      <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0 ring-1 ring-white/[0.07]">
                         {getInitials(name)}
                       </div>
                       <div className="flex-1 min-w-0">
@@ -1850,7 +1987,7 @@ export function DashboardClient({
         const maxVal12 = Math.max(...months12.map(m => Math.max(m.income, m.expense)), 1)
         const curMonthKey = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <LineChart className="h-3.5 w-3.5 text-faint" />
@@ -1880,9 +2017,9 @@ export function DashboardClient({
                     return (
                       <div key={m.key} className="flex-1 flex flex-col items-center gap-0.5">
                         <div className="w-full flex gap-0.5 items-end" style={{ height: 160 }}>
-                          <div className={cn('flex-1 rounded-t transition-all', isCur ? 'bg-emerald-400/60' : 'bg-emerald-400/25')}
+                          <div className={cn('flex-1 rounded-t transition-all', isCur ? 'bg-gradient-to-t from-emerald-400/80 to-emerald-400/30' : 'bg-gradient-to-t from-emerald-400/35 to-emerald-400/10')}
                             style={{ height: `${(m.income / maxVal12) * 100}%`, minHeight: m.income > 0 ? 2 : 0 }} />
-                          <div className={cn('flex-1 rounded-t transition-all', isCur ? 'bg-red-400/50' : 'bg-red-400/20')}
+                          <div className={cn('flex-1 rounded-t transition-all', isCur ? 'bg-gradient-to-t from-red-400/65 to-red-400/25' : 'bg-gradient-to-t from-red-400/30 to-red-400/08')}
                             style={{ height: `${(m.expense / maxVal12) * 100}%`, minHeight: m.expense > 0 ? 2 : 0 }} />
                         </div>
                         <span className={cn('text-[9px] leading-none', isCur ? 'text-accent font-semibold' : 'text-faint')}>{m.label}</span>
@@ -1898,7 +2035,7 @@ export function DashboardClient({
 
       case 'announcements':
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center gap-2 px-4 h-11 border-b border-line flex-shrink-0">
               <Megaphone className="h-3.5 w-3.5 text-faint" />
               <h2 className="text-sm font-semibold text-ink">Announcements</h2>
@@ -1930,7 +2067,7 @@ export function DashboardClient({
 
       case 'hours-overview': {
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Clock className="h-3.5 w-3.5 text-faint" />
@@ -1957,7 +2094,7 @@ export function DashboardClient({
                     <div key={member.id}
                       className="grid grid-cols-[1fr_80px_100px] items-center gap-3 px-4 py-2.5 border-b border-line last:border-b-0 hover:bg-elevated/40 transition-colors">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0">
+                        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0 ring-1 ring-white/[0.07]">
                           {getInitials(member.full_name)}
                         </div>
                         <span className="text-sm font-medium text-ink truncate">{member.full_name}</span>
@@ -1978,7 +2115,7 @@ export function DashboardClient({
       case 'salary-overview': {
         const rateByUser = Object.fromEntries(workerRates.map(r => [r.user_id, r]))
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <DollarSign className="h-3.5 w-3.5 text-faint" />
@@ -2008,7 +2145,7 @@ export function DashboardClient({
                       <div key={member.id}
                         className="grid grid-cols-[1fr_100px_110px] items-center gap-3 px-4 py-2.5 border-b border-line last:border-b-0 hover:bg-elevated/40 transition-colors">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0">
+                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-elevated text-[9px] font-bold text-muted flex-shrink-0 ring-1 ring-white/[0.07]">
                             {getInitials(member.full_name)}
                           </div>
                           <span className="text-sm font-medium text-ink truncate">{member.full_name}</span>
@@ -2035,7 +2172,7 @@ export function DashboardClient({
           { label: 'Preview',        href: '/preview',         icon: FileText,    desc: 'Generate PDF report'   },
         ]
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <BarChart3 className="h-3.5 w-3.5 text-faint" />
@@ -2048,8 +2185,8 @@ export function DashboardClient({
                   const Icon = link.icon
                   return (
                     <a key={link.href + link.label} href={link.href}
-                      className="flex items-center gap-3 p-3 rounded-xl border border-line hover:border-accent/30 hover:bg-elevated/60 transition-all group">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-elevated flex-shrink-0 group-hover:bg-accent/10 transition-colors">
+                      className="flex items-center gap-3 p-3 rounded-xl border border-line/70 bg-elevated/20 hover:border-accent/40 hover:bg-elevated/80 transition-all duration-200 group shadow-[0_1px_4px_rgba(0,0,0,0.25)]">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-elevated/80 ring-1 ring-white/[0.06] flex-shrink-0 group-hover:bg-accent/10 transition-colors">
                         <Icon className="h-4 w-4 text-faint group-hover:text-accent transition-colors" />
                       </div>
                       <div className="min-w-0">
@@ -2075,7 +2212,7 @@ export function DashboardClient({
         })
         const maxVal6 = Math.max(...months6.flatMap(m => [m.inc, m.exp]), 1)
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Activity className="h-3.5 w-3.5 text-faint" />
@@ -2102,8 +2239,8 @@ export function DashboardClient({
                   {months6.map(m => (
                     <div key={m.label} className="flex-1 flex flex-col items-center gap-1">
                       <div className="w-full flex gap-1 items-end" style={{ height: 160 }}>
-                        <div className="flex-1 rounded-t bg-emerald-400/45" style={{ height: `${(m.inc / maxVal6) * 100}%`, minHeight: m.inc > 0 ? 2 : 0 }} />
-                        <div className="flex-1 rounded-t bg-red-400/40"    style={{ height: `${(m.exp / maxVal6) * 100}%`, minHeight: m.exp > 0 ? 2 : 0 }} />
+                        <div className="flex-1 rounded-t bg-gradient-to-t from-emerald-400/60 to-emerald-400/20" style={{ height: `${(m.inc / maxVal6) * 100}%`, minHeight: m.inc > 0 ? 2 : 0 }} />
+                        <div className="flex-1 rounded-t bg-gradient-to-t from-red-400/55 to-red-400/18"       style={{ height: `${(m.exp / maxVal6) * 100}%`, minHeight: m.exp > 0 ? 2 : 0 }} />
                       </div>
                       <div className="text-center">
                         <div className={cn('text-[10px] font-semibold tabular-nums', m.net >= 0 ? 'text-emerald-400' : 'text-red-400')}>
@@ -2122,7 +2259,7 @@ export function DashboardClient({
 
       case 'invoices-list':
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Receipt className="h-3.5 w-3.5 text-faint" />
@@ -2166,7 +2303,7 @@ export function DashboardClient({
 
       case 'budget-overview':
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Target className="h-3.5 w-3.5 text-faint" />
@@ -2217,7 +2354,7 @@ export function DashboardClient({
 
       case 'transactions-list':
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <ArrowLeftRight className="h-3.5 w-3.5 text-faint" />
@@ -2265,11 +2402,11 @@ export function DashboardClient({
         )
 
       case 'calendar-view':
-        return <CalendarWidget events={calendarEvents} />
+        return <CalendarWidget events={calendarEvents} tasks={tasks} repeatableTasks={repeatableTasks} onTaskClick={t => setSelectedTask(t)} mounted={mounted} />
 
       case 'notes-list':
         return (
-          <div className="rounded-lg border border-line bg-surface overflow-hidden h-full flex flex-col">
+          <div className="rounded-xl border border-line bg-surface overflow-hidden h-full flex flex-col">
             <div className="flex items-center justify-between px-4 h-11 border-b border-line flex-shrink-0">
               <div className="flex items-center gap-2">
                 <FileText className="h-3.5 w-3.5 text-faint" />
@@ -2372,7 +2509,7 @@ export function DashboardClient({
         return { label: 'Need approval', value: approvals.length, icon: BellRing, iconCls: 'text-amber-400', bgCls: 'bg-amber-500/10',
           onClick: () => {} }
       case 'stat-salary-total':
-        return { label: 'Monthly payroll', value: Math.round(totalMonthlyPayroll), icon: DollarSign, iconCls: 'text-emerald-400', bgCls: 'bg-emerald-500/10',
+        return { label: 'Labor cost (week)', value: Math.round(totalMonthlyPayroll), icon: DollarSign, iconCls: 'text-emerald-400', bgCls: 'bg-emerald-500/10',
           onClick: () => router.push('/salary') }
       case 'stat-departments': {
         const deptCount = new Set(teamMembers.map(m => m.department).filter(Boolean)).size

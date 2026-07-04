@@ -26,8 +26,11 @@ export default async function OverviewPage() {
   const companyId = profile.company_id
 
   const now = new Date()
+  // Monday-start week (matches the salary page)
   const weekStart = new Date(now)
-  weekStart.setDate(now.getDate() - now.getDay())
+  const dayOfWeek = now.getDay()
+  const daysFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1
+  weekStart.setDate(now.getDate() - daysFromMonday)
   weekStart.setHours(0, 0, 0, 0)
   const weekStartStr = weekStart.toISOString().split('T')[0]
 
@@ -38,6 +41,7 @@ export default async function OverviewPage() {
     { data: projects },
     { data: notes },
     { data: calendarEvents },
+    { data: repeatableTasks },
     { data: invoices },
     { data: transactions },
     { data: budgets },
@@ -49,7 +53,6 @@ export default async function OverviewPage() {
       .from('tasks')
       .select('id, title, description, status, checklist_type, department, days_open, assignee_id, manager_id, priority, due_date, checklist_id, checked_items, task_items, rejection_reason, created_at, updated_at')
       .eq('company_id', companyId)
-      .or(`due_date.is.null,due_date.lte.${now.toISOString().split('T')[0]}`)
       .order('created_at', { ascending: false }),
     supabase
       .from('users')
@@ -73,9 +76,15 @@ export default async function OverviewPage() {
       .limit(50),
     supabase
       .from('calendar_events')
-      .select('id, user_id, title, description, start_date, end_date, start_time, end_time, all_day, color')
+      .select('id, user_id, title, description, date, start_time, end_time, all_day, color')
       .eq('company_id', companyId)
-      .order('start_date', { ascending: true }),
+      .order('date', { ascending: true }),
+    supabase
+      .from('tasks')
+      .select('id, title, status, checklist_type, due_date, created_at, assignee_id, priority')
+      .eq('company_id', companyId)
+      .eq('repeatable', true)
+      .neq('status', 1),
     supabase
       .from('invoices')
       .select('id, client_name, amount, status, issued_date, due_date, notes')
@@ -132,6 +141,7 @@ export default async function OverviewPage() {
         userName={profile.full_name ?? 'there'}
         notes={notes ?? []}
         calendarEvents={calendarEvents ?? []}
+        repeatableTasks={repeatableTasks ?? []}
         invoices={invoices ?? []}
         transactions={transactions ?? []}
         budgets={budgets ?? []}
